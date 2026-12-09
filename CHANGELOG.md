@@ -3,6 +3,50 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.50.0 — 2026-12-09
+
+Lo que cambió después de la 1.49.1: lo que pediste tras probar el chat con la
+vigilia, y dos cosas del reproductor.
+
+### Nuevo
+
+- **Entrar en YouTube para bajar listas enteras seguidas.** Sin sesión, tras
+  varias descargas YouTube pide «confirmar que no eres un robot» y no deja
+  bajar más durante un rato. En Ajustes → Sesión de YouTube (y en el botón
+  que sale en el chat o en Descargas cuando pasa) se abre YouTube en una
+  ventana de la app: entras con tu cuenta y se cierra sola. Desde ahí yt-dlp
+  baja con tu sesión. También se puede usar la de un navegador del equipo
+  (Firefox, Chrome…). Las cookies se guardan solo en este equipo y solo para
+  su dueño; «Olvidar la sesión» las borra.
+- **Si YouTube frena igualmente, la descarga espera y reintenta sola** (medio
+  minuto y luego un poco más) en vez de fallar. Si sigue frenando, las que
+  quedan se dan por falladas con el motivo, sin insistirle.
+- **La tabla de una lista se arregla desde sus filas.** En las dudosas, «Es
+  esta» la da por buena y la pone en la lista en su sitio. Las que faltan
+  vienen marcadas para bajar, y las dudosas se pueden marcar si no son la que
+  querías. «Bajar de YouTube» saca la tarjeta de siempre con lo encontrado, y
+  al terminar cada una entra en su sitio de la lista.
+- **Deshacer y rehacer en la caja del chat:** Ctrl+Z, y Ctrl+Shift+Z o
+  Ctrl+Y. Si borras sin querer la lista que pegaste, vuelve. Tras enviar,
+  Ctrl+Z devuelve lo enviado.
+- **Una X en el reproductor para quitar lo que suena:** se queda sin nada.
+
+### Cambiado
+
+- **«Descartar» del reproductor ahora es «Limpiar»,** con una escoba: borra el
+  historial de lo que abriste, sin tocar archivos ni listas.
+
+### Arreglado
+
+- **«Las dudosas están bien» ya no se lee como «compruébala».** El chat
+  contestaba con otra comprobación a «las que faltan descárgalas y
+  reemplázalas…, las dudosas están bien», y había que repetirlo. Ahora una
+  orden de bajar o de reemplazar es de hacer, aunque diga «revisa»; y entiende
+  «remplaza» con una sola «e».
+- **El nombre de lo que se baja fuera de una lista** sale de lo que pediste,
+  no del título del vídeo («Amor Sin Condicion Bethel Music - Reckless Love en
+  Español Abels Worship»).
+
 ## 1.49.1 — 2026-12-09
 
 Lo que cambió después de la 1.49.0.

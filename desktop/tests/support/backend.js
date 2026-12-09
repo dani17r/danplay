@@ -323,6 +323,8 @@ export function createState() {
     phoneFolders: [],
     /** las canciones de la lista abierta, en su orden (el doble no distingue listas) */
     playlistSongs: [],
+    /** la sesión de YouTube con la que se baja */
+    ytSession: { source: 'none', browser: null, signed_in: false, browsers: [] },
     addedFolders: [],
     inbox: 0,
     duplicates: { identical: [], similar: [] },
@@ -1034,7 +1036,56 @@ function answers(state) {
       if (plan.state === 'buscando') plan.state = 'parcial'
       return { ok: true, state: plan.state }
     },
-    chatTools: async () => ({ model: 'x', available: false, tools: [] })
+    chatTools: async () => ({ model: 'x', available: false, tools: [] }),
+    // «Bajar de YouTube» desde la tabla: una propuesta nueva con su plan, buscando
+    chatDownloadRows: async (body) => {
+      const id = 'filas'
+      state.chatConfirms[id] = 'live'
+      state.chatPlans[id] = {
+        state: 'buscando',
+        items: body.rows.map((/** @type {any} */ r, i) => ({
+          i,
+          n: r.n,
+          query: r.item,
+          kind: 'texto',
+          url: '',
+          title: '',
+          channel: '',
+          duration: 0,
+          state: 'buscando',
+          checked: true,
+          badge: '',
+          note: r.note || ''
+        })),
+        already: [],
+        effect: 'Al terminar: entran en la lista',
+        trimmed: 0,
+        reason: ''
+      }
+      return {
+        confirm: {
+          id,
+          tool: 'download_music',
+          summary: `Descargar ${body.rows.length} temas de YouTube`,
+          effect: 'Al terminar: entran en la lista',
+          plan_state: 'buscando'
+        }
+      }
+    },
+    youtubeSession: async () => ({ ...state.ytSession }),
+    youtubeSignIn: async () => {},
+    youtubeSignOut: async () => ({ ...state.ytSession, source: 'none', signed_in: false }),
+    onYoutubeSession: async () => () => {},
+    setYoutubeBrowser: async (browser) => {
+      state.ytSession = browser
+        ? { ...state.ytSession, source: 'browser', browser: { id: browser, name: browser } }
+        : { ...state.ytSession, source: 'none', browser: null }
+      return { ...state.ytSession }
+    },
+    forgetYoutubeSession: async () => {
+      state.ytSession = { ...state.ytSession, source: 'none', browser: null, signed_in: false }
+      return { ...state.ytSession }
+    }
   }
 }
 

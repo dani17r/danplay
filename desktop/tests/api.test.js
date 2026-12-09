@@ -467,6 +467,15 @@ describe('what each method requests from the core', () => {
     chatConfirmStatus: [['a/b'], 'GET', '/api/chat/confirm/a%2Fb'],
     chatPlan: [['kq3V'], 'GET', '/api/chat/plan/kq3V'],
     chatPlanCancel: [['kq3V'], 'POST', '/api/chat/plan/kq3V/cancel'],
+    chatDownloadRows: [
+      [{ playlist: 5, rows: [{ n: 2, item: 'x', label: 'X' }], keep: [], force: false }],
+      'POST',
+      '/api/chat/download-rows',
+      { playlist: 5, rows: [{ n: 2, item: 'x', label: 'X' }], keep: [], force: false }
+    ],
+    youtubeSession: [[], 'GET', '/api/youtube/session'],
+    setYoutubeBrowser: [['firefox'], 'PUT', '/api/youtube/session', { browser: 'firefox' }],
+    forgetYoutubeSession: [[], 'DELETE', '/api/youtube/session'],
     resolveDuplicate: [
       ['/a.mp3', ['/b.mp3']],
       'POST',
@@ -486,7 +495,12 @@ describe('what each method requests from the core', () => {
     'runJob',
     'audioUrl',
     'coverUrl',
-    'coverUrlAlt'
+    'coverUrlAlt',
+    // la ventana de YouTube: solo en la app de escritorio (Rust, no el núcleo)
+    'canSignInYoutube',
+    'youtubeSignIn',
+    'youtubeSignOut',
+    'onYoutubeSession'
   ]
 
   it('no method is left unchecked', () => {

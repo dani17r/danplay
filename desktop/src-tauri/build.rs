@@ -64,6 +64,8 @@ const COMMANDS: &[&str] = &[
     "set_ui_scale",
     "open_in_background",
     "set_open_in_background",
+    "youtube_sign_in",
+    "youtube_sign_out",
 ];
 
 fn main() {

@@ -65,6 +65,8 @@ permissions = [
   "allow-set-ui-scale",
   "allow-open-in-background",
   "allow-set-open-in-background",
+  "allow-youtube-sign-in",
+  "allow-youtube-sign-out",
 ]
 
 [[set]]

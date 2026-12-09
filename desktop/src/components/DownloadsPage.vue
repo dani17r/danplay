@@ -13,6 +13,7 @@ import SelectField from './ui/SelectField.vue'
 import ToggleField from './ui/ToggleField.vue'
 import Card from './ui/Card.vue'
 import JobProgress from './ui/JobProgress.vue'
+import { useYoutubeSession, hasSession } from '../composables/useYoutubeSession.js'
 
 const props = defineProps({
   /** con qué búsqueda abrir (p. ej. una canción de una lista que ya no está) */
@@ -139,6 +140,10 @@ const isSearch = computed(() => {
 
 const done = computed(() => status.results || [])
 
+// sin sesión de YouTube, tras varias seguidas pide «no eres un robot»
+const yt = useYoutubeSession()
+const noSession = computed(() => !!yt.session.value && !hasSession(yt.session.value))
+
 const PHASES = {
   // yt-dlp no viaja con la app: la primera descarga lo instala antes
   installing: 'Instalando yt-dlp',
@@ -146,6 +151,7 @@ const PHASES = {
   downloading: 'Bajando',
   converting: 'Convirtiendo a mp3',
   filing: 'Identificando y archivando',
+  waiting: 'YouTube pidió una pausa: reintento en un momento',
   done: 'Terminado',
   canceled: 'Cancelado'
 }
@@ -363,6 +369,17 @@ onUnmounted(stopFollowing)
             <span v-else>La primera vez que descargues te pregunto dónde guardarlo.</span>
             <button class="btn mini" :disabled="locked" @click="changeFolder">
               {{ folder.ready ? 'Cambiar' : 'Elegir ahora' }}
+            </button>
+          </div>
+
+          <div v-if="noSession" class="dl-folder">
+            <Icon n="key" :t="13" />
+            <span
+              >Sin tu sesión de YouTube, tras varias seguidas pide confirmar que no eres un
+              robot.</span
+            >
+            <button v-if="yt.canSignIn" class="btn mini" @click="yt.signIn()">
+              Entrar en YouTube…
             </button>
           </div>
 

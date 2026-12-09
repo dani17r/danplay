@@ -248,6 +248,7 @@ function slimSetlist(s) {
   const ids = (/** @type {any} */ v, n = 300) =>
     (Array.isArray(v) ? v : []).filter((x) => typeof x === 'number').slice(0, n)
   return {
+    key: datum(s?.key, 40),
     playlist: {
       id: num(s?.playlist?.id),
       name: datum(s?.playlist?.name, 120),
@@ -266,7 +267,9 @@ function slimSetlist(s) {
         note: datum(r?.note, 200),
         link: canonicalVideo(r?.link?.url) ? { url: r.link.url } : null,
         in_list: !!r?.in_list,
-        kind: datum(r?.kind, 20)
+        kind: datum(r?.kind, 20),
+        query: datum(r?.query, 200),
+        accepted: !!r?.accepted
       })),
     added: ids(s?.added),
     already_in: ids(s?.already_in),
@@ -295,7 +298,8 @@ function forStore(m) {
     'error',
     'usage',
     'via',
-    'canceled'
+    'canceled',
+    'sheet'
   ]) {
     const v = /** @type {any} */ (m)[k]
     if (v !== undefined && v !== null && v !== false && v !== '') out[k] = v
@@ -1025,7 +1029,7 @@ async function quietly(fn) {
 async function adoptCards(r) {
   /** @type {{confirm?: ChatConfirm, setlist?: ChatSetlist}} */
   const out = {}
-  if (r.setlist) out.setlist = slimSetlist(r.setlist)
+  if (r.setlist) out.setlist = { ...slimSetlist(r.setlist), key: sheetKey() }
   const c = r.confirm
   if (!c) return out
   if (!c.id) {
@@ -1671,23 +1675,78 @@ function settleSheet(s, songs) {
  * @param {ChatMessage[]} list
  */
 function fillSheets(list) {
+  // las tablas guardadas sin nombre (de antes) se nombran por su sitio: los
+  // mensajes solo se añaden al final, así que el sitio no cambia
+  list.forEach((y, k) => {
+    if (y.setlist && !y.setlist.key) y.setlist.key = `m${k}`
+  })
+  const sheet = (/** @type {string|undefined} */ key) =>
+    key ? list.find((y) => y.setlist?.key === key)?.setlist : undefined
   for (const x of list) {
-    if (x.event !== 'download_done' || !x.ref) continue
+    if (!x.ref || (x.event !== 'download_done' && x.event !== 'sheet_fix')) continue
     const filled = slimFilled(x.filled)
     if (!filled.length) continue
-    const s = list.find((y) => y.confirm?.id === x.ref)?.setlist
+    // lo bajado va a la tabla de su tarjeta (en su mensaje, o la que la pidió);
+    // lo dado por bueno, a la tabla que nombra
+    const card = x.event === 'download_done' ? list.find((y) => y.confirm?.id === x.ref) : null
+    const s = x.event === 'sheet_fix' ? sheet(x.ref) : card?.setlist || sheet(card?.sheet)
     if (!s) continue
+    const how = x.event === 'sheet_fix' ? { accepted: true } : { downloaded: true }
     for (const f of filled) {
       const r = s.rows.find((y) => y.n === f.n && y.status !== 'ignored')
-      if (!r || r.downloaded) continue
+      if (!r || r.downloaded || (r.accepted && how.accepted)) continue
       Object.assign(r, {
         status: 'found',
         song: f.song?.title ? f.song : { ...f.song, title: r.title },
         in_list: true,
-        downloaded: true
+        pick: false,
+        ...how
       })
     }
   }
+}
+
+/** Un nombre para una tabla nueva. */
+function sheetKey() {
+  return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+}
+
+/** Lo que se puede bajar de una fila: falta, o es dudosa y no se dio por buena. @param {import('../api.js').ChatSetlistRow} r */
+export function downloadable(r) {
+  if (r.downloaded || r.accepted || r.kind === 'playlist') return false
+  if (!['missing', 'probable', 'ambiguous', 'other_version'].includes(r.status)) return false
+  return !!(r.link?.url || r.query || r.title)
+}
+
+/** Si una fila se puede dar por buena: dudosa, con la canción que se encontró. @param {import('../api.js').ChatSetlistRow} r */
+export function acceptable(r) {
+  return (
+    !r.accepted && !r.downloaded && ['probable', 'ambiguous'].includes(r.status) && !!r.song?.id
+  )
+}
+
+/** Si la fila va marcada para bajar: lo que falta, salvo que se desmarque. @param {import('../api.js').ChatSetlistRow} r */
+export function picked(r) {
+  return downloadable(r) && (r.pick ?? r.status === 'missing')
+}
+
+/**
+ * Dónde entra en la lista una canción dada por buena: antes de la primera de
+ * las que la siguen en la tabla que ya esté; si no hay, al final.
+ * @param {number[]} current @param {ChatSetlist} s @param {import('../api.js').ChatSetlistRow} r @param {number} id
+ */
+export function placeIn(current, s, r, id) {
+  const ids = current.filter((x) => x !== id)
+  const k = s.rows.indexOf(r)
+  for (const x of s.rows.slice(k + 1)) {
+    const at = x.song?.id ? ids.indexOf(x.song.id) : -1
+    if (at >= 0 && x.in_list) {
+      ids.splice(at, 0, id)
+      return ids
+    }
+  }
+  ids.push(id)
+  return ids
 }
 
 /**
@@ -1785,6 +1844,150 @@ async function fixList(m, what) {
   }
 }
 
+/**
+ * «Es esta»: la dudosa de una fila es la que la persona quería. Entra en la
+ * lista en el sitio de su fila (si no estaba) y la tabla lo dice. Deja un
+ * aviso (`sheet_fix`) que lo cuenta y que, al reabrir, la vuelve a marcar.
+ * @param {ChatMessage} m @param {import('../api.js').ChatSetlistRow} r
+ */
+async function acceptRow(m, r) {
+  const s = m.setlist
+  const pid = s?.playlist?.id
+  const song = r.song
+  if (!s || !pid || !song?.id || !acceptable(r) || sheetBusy.has(m)) return
+  sheetBusy.add(m)
+  const where = chatId.value
+  const pl = s.playlist.name
+  try {
+    /** @type {{id: number, artist?: string, title?: string}[]} */
+    const before = (await api.playlistSongs(pid))?.songs || []
+    const beforeIds = before.map((x) => x.id)
+    /** @type {any} */
+    let done = null
+    if (!beforeIds.includes(song.id)) {
+      done = await api.setPlaylistSongs(pid, placeIn(beforeIds, s, r, song.id))
+      sheetUndo.set(m, beforeIds)
+    }
+    Object.assign(r, { status: 'found', in_list: true, accepted: true, pick: false })
+    settleSheet(s, Array.isArray(done?.songs) ? done.songs : before)
+    const text = done
+      ? `Di por buena «${songName(song)}» para «${r.title}» y la puse en «${pl}».`
+      : `Di por buena «${songName(song)}» para «${r.title}»; ya estaba en «${pl}».`
+    const order = Array.isArray(done?.songs) ? done.songs.map((/** @type {any} */ x) => x.id) : []
+    await postApp(
+      {
+        role: 'ai',
+        text,
+        app: true,
+        event: 'sheet_fix',
+        ref: s.key,
+        filled: [{ n: r.n ?? 0, song }],
+        tools: done
+          ? [
+              {
+                name: 'set_playlist_songs',
+                summary: `«${pl}»: ${order.length} canciones`,
+                detail: `«${pl}» (id ${pid}) queda así: ids ${order.join(', ')}`
+              }
+            ]
+          : []
+      },
+      where
+    )
+    if (done) hooks.reload()
+  } catch (e) {
+    await postApp(
+      {
+        role: 'ai',
+        text: `No se pudo cambiar «${pl}»: ${errorMessage(e)}`,
+        error: true,
+        app: true
+      },
+      where
+    )
+  } finally {
+    sheetBusy.delete(m)
+  }
+}
+
+/** Lo que dice la app al quedar la sesión de YouTube lista (tras su ventana). */
+async function youtubeReady() {
+  await postApp({
+    role: 'ai',
+    app: true,
+    text: 'Listo: entraste en YouTube. Ya puedes pedirme que baje las que fallaron, y las listas enteras de seguido.'
+  })
+}
+
+/**
+ * «Bajar de YouTube»: las filas marcadas de la tabla (las que faltan y las
+ * dudosas que la persona prefiere bajar) van a una tarjeta de descarga como
+ * la de siempre: busca cada una, enseña lo encontrado y espera el «sí». Lo
+ * bajado entra en la lista en el sitio de su fila.
+ * @param {ChatMessage} m
+ */
+async function downloadRows(m) {
+  const s = m.setlist
+  const pid = s?.playlist?.id
+  if (!s || !pid || sheetBusy.has(m)) return
+  const chosen = s.rows.filter(picked).slice(0, 25)
+  if (!chosen.length) return
+  sheetBusy.add(m)
+  const where = chatId.value
+  const pl = s.playlist.name
+  try {
+    if (!s.key) s.key = sheetKey()
+    const rows = chosen.map((r) => ({
+      n: r.n ?? 0,
+      item: r.link?.url || r.query || r.title,
+      label: r.title,
+      note:
+        r.status === 'missing'
+          ? r.note || ''
+          : r.song
+            ? `en vez de «${songName(r.song)}», que ya tienes`
+            : ''
+    }))
+    const keep = s.rows
+      .filter((r) => r.in_list && r.song?.id && !chosen.includes(r))
+      .map((r) => ({ n: r.n ?? 0, id: /** @type {number} */ (r.song?.id) }))
+    const force = chosen.some((r) => r.status !== 'missing')
+    const res = await api.chatDownloadRows({
+      ...(where ? { chat_id: where } : {}),
+      playlist: pid,
+      rows,
+      keep,
+      force
+    })
+    const { confirm } = await adoptCards({ confirm: res?.confirm || null })
+    const n = chosen.length
+    await postApp(
+      {
+        role: 'ai',
+        text:
+          `Busco en YouTube ${n === 1 ? 'la que marcaste' : `las ${n} que marcaste`} de «${pl}». ` +
+          'Mira lo que encontré y dale a Descargar: al terminar, cada una entra en su sitio de la lista.',
+        app: true,
+        sheet: s.key,
+        ...(confirm ? { confirm } : {})
+      },
+      where
+    )
+  } catch (e) {
+    await postApp(
+      {
+        role: 'ai',
+        text: `No pude preparar la descarga: ${failureText(errorMessage(e))}`,
+        error: true,
+        app: true
+      },
+      where
+    )
+  } finally {
+    sheetBusy.delete(m)
+  }
+}
+
 // -------------------------------------------------- la descarga pedida aquí
 // Corre en el núcleo, en segundo plano. El chat la sigue —el mismo estado que
 // enseñan Descargas y la barra lateral, vía useDownloads— y, al terminar,
@@ -1811,7 +2014,7 @@ function rememberFollowing() {
 export function failureText(reason) {
   const r = String(reason || '')
   if (/not a bot|sign in to confirm/i.test(r)) {
-    return 'YouTube pidió confirmar que no eres un robot (pasa tras varias descargas seguidas): espera unos minutos y vuelve a pedírmela'
+    return 'YouTube pidió confirmar que no eres un robot (pasa tras varias descargas seguidas sin tu sesión): entra en YouTube con el botón de abajo, o en Ajustes → Sesión de YouTube, y vuelve a pedírmela'
   }
   if (/http error 429|too many requests|rate limit/i.test(r)) {
     return 'YouTube está frenando las descargas un rato: espera unos minutos y vuelve a pedírmela'
@@ -2224,6 +2427,9 @@ export function useChat() {
     // la tabla de una lista (ChatSetlistCard.vue)
     sheetActions,
     sheetBusy,
-    fixList
+    fixList,
+    acceptRow,
+    downloadRows,
+    youtubeReady
   }
 }

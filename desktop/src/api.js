@@ -237,10 +237,14 @@
  * @property {boolean} in_list
  * @property {string} kind
  * @property {boolean} [downloaded]  se bajó desde la tarjeta y ya está en la lista
+ * @property {string} [query]        lo que se busca en YouTube para bajarla
+ * @property {boolean} [accepted]    la persona la dio por buena desde la tabla
+ * @property {boolean} [pick]        marcada para bajar (solo en pantalla)
  */
 
 /**
  * @typedef {Object} ChatSetlist  La tabla de una lista metida o comprobada (`fill_playlist`).
+ * @property {string} [key]  la nombra en los avisos de lo hecho desde ella (`sheet_fix`)
  * @property {{id:number, name:string, created:boolean}} playlist
  * @property {'add'|'set'|'check'} mode
  * @property {boolean} applied
@@ -255,6 +259,15 @@
  * @property {number} truncated
  * @property {string} [mode_note]
  * @property {string} [ask_note]
+ */
+
+/**
+ * @typedef {Object} YoutubeSession  Con qué sesión de YouTube baja yt-dlp.
+ * @property {'window'|'browser'|'none'} source  la de la ventana de la app, la de un navegador, o ninguna
+ * @property {{id: string, name: string}|null} browser  el navegador, si es de uno
+ * @property {boolean} signed_in  la de la ventana tiene la cuenta iniciada
+ * @property {{id: string, name: string}[]} browsers  los navegadores que hay en el equipo
+ * @property {'app'|'person'} [closed_by]  quién cerró la ventana (en el aviso al cerrarla)
  */
 
 /**
@@ -290,7 +303,8 @@
  * @property {boolean} [app]       lo escribió la app, no el modelo
  * @property {string} [event]      un aviso estructural: download_done, confirm_accepted,
  *                                 confirm_declined, confirm_failed
- * @property {string} [ref]        el id de la tarjeta a la que se refiere ese aviso
+ * @property {string} [ref]        el id de la tarjeta (o de la tabla) a la que se refiere ese aviso
+ * @property {string} [sheet]      la tabla de la que salió esta tarjeta («Bajar de YouTube»)
  * @property {{n: number, song: ChatSetlistSong}[]} [filled]  al terminar la descarga:
  *   qué fila de la tabla de esa tarjeta quedó con qué canción
  * @property {ChatConfirm} [confirm]  la tarjeta de permiso que trajo esta respuesta
@@ -1551,6 +1565,44 @@ export const api = {
   youtubeInfo: (query, results = 5) => POST('/youtube/info', { query, results }),
   youtubeDownload: (d) => POST('/youtube/download', d),
   youtubeCancel: () => POST('/youtube/cancel'),
+  /**
+   * La sesión de YouTube con la que se baja (sin ella, tras varias descargas
+   * seguidas YouTube pide «confirmar que no eres un robot»).
+   * @returns {Promise<YoutubeSession>}
+   */
+  youtubeSession: () => GET('/youtube/session'),
+  /**
+   * Bajar con la sesión de un navegador del equipo (su id de yt-dlp:
+   * firefox, chrome…), o dejar de hacerlo (null).
+   * @param {string|null} browser @returns {Promise<YoutubeSession>}
+   */
+  setYoutubeBrowser: (browser) => PUT('/youtube/session', { browser }),
+  /**
+   * Olvida la sesión guardada (en la app, `youtubeSignOut` borra también la
+   * de su ventana de YouTube).
+   * @returns {Promise<YoutubeSession>}
+   */
+  forgetYoutubeSession: () => DEL('/youtube/session'),
+  /** Se puede entrar en YouTube desde una ventana de la app (`ytlogin.rs`). */
+  canSignInYoutube: inTauri,
+  /** Abre la ventana de YouTube para entrar con la cuenta; se cierra sola al entrar. */
+  youtubeSignIn: () =>
+    inTauri
+      ? invoke('youtube_sign_in')
+      : Promise.reject(new Error('Solo en la aplicación de escritorio')),
+  /**
+   * Olvida la sesión de YouTube: la guardada y la de la ventana.
+   * @returns {Promise<YoutubeSession>}
+   */
+  youtubeSignOut: () =>
+    inTauri
+      ? invoke('youtube_sign_out')
+      : Promise.reject(new Error('Solo en la aplicación de escritorio')),
+  /** Cómo quedó la sesión al cerrarse la ventana de YouTube. */
+  onYoutubeSession: inTauri
+    ? (/** @type {(s: YoutubeSession) => void} */ fn) =>
+        listen('danplay://youtube-session', (e) => fn(/** @type {YoutubeSession} */ (e.payload)))
+    : noListener,
   downloadHistory: (limit = 60, offset = 0) =>
     GET(`/downloads/history?limit=${limit}&offset=${offset}`),
   clearDownloadHistory: () => DEL('/downloads/history'),
@@ -1654,6 +1706,13 @@ export const api = {
    * @param {string} id
    */
   chatPlanCancel: (id) => POST(`/chat/plan/${encodeURIComponent(id)}/cancel`),
+  /**
+   * La tarjeta de descarga para unas filas de la tabla de una lista («Bajar
+   * de YouTube»): busca cada una y, al aceptarla, mete lo bajado en su sitio.
+   * @param {{chat_id?: number, playlist: number, rows: {n: number, item: string, label: string, note?: string}[], keep: {n: number, id: number}[], force: boolean}} body
+   * @returns {Promise<{confirm: ChatConfirm}>}
+   */
+  chatDownloadRows: (body) => POST('/chat/download-rows', body),
   /** `dry_run` es true por defecto en el núcleo: hay que pedir el borrado a propósito (§2). */
   resolveDuplicate: (keep, remove, dry_run = false) =>
     POST('/duplicates/resolve', { keep, remove, dry_run }),

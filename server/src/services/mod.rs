@@ -30,3 +30,4 @@ pub mod trash;
 pub mod watcher;
 pub mod youtube;
 pub mod ytdlp;
+pub mod ytsession;

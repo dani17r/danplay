@@ -22,6 +22,7 @@ mod share;
 mod tools;
 mod tray;
 mod ui_scale;
+mod ytlogin;
 
 use std::path::Path;
 use tauri::Manager;
@@ -215,6 +216,8 @@ fn main() {
             ui_scale::set_ui_scale,
             open::open_in_background,
             open::set_open_in_background,
+            ytlogin::youtube_sign_in,
+            ytlogin::youtube_sign_out,
         ])
         .build(tauri::generate_context!());
     let app = match app {

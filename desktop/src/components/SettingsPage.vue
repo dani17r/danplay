@@ -20,6 +20,7 @@ import SelectField from './ui/SelectField.vue'
 import ToggleField from './ui/ToggleField.vue'
 import Card from './ui/Card.vue'
 import JobProgress from './ui/JobProgress.vue'
+import YoutubeSession from './YoutubeSession.vue'
 
 const status = ref(null)
 const settings = ref({})
@@ -782,6 +783,13 @@ const ACCENT_OPTIONS = [
                 {{ downloadFolder?.ready ? 'Cambiar…' : 'Elegir…' }}
               </button>
             </div>
+          </Card>
+
+          <Card
+            title="Sesión de YouTube"
+            note="Para bajar listas enteras seguidas: con tu sesión, YouTube no pide confirmar que no eres un robot."
+          >
+            <YoutubeSession />
           </Card>
 
           <Card

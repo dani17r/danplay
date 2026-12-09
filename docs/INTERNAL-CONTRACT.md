@@ -340,8 +340,20 @@ Rutas:
   lo que falta (dos consultas a la vez como mucho, sin reintentos, con caché
   de 10 min). `404` si esa propuesta no tiene plan.
 - `POST /api/chat/plan/{id}/cancel` → deja de buscar; la propuesta sigue viva.
+- `POST /api/chat/download-rows` → `{ chat_id?, playlist, rows: [{ n, item,
+  label, note? }], keep: [{ n, id }], force }`: la tarjeta de descarga para
+  las filas marcadas de la tabla de una lista (1 a 25). Al aceptarla, cada
+  una entra en la lista en el sitio de su fila, entre las de `keep`. Devuelve
+  `{ confirm }` (como la que trae una respuesta); `404` si la lista ya no
+  existe, `503` sin yt-dlp.
+- `GET /api/youtube/session` → `{ source: window | browser | none, browser:
+  {id, name} | null, signed_in, browsers: [{id, name}] }`: con qué sesión de
+  YouTube baja yt-dlp. `PUT` con `{ browser }` (un id de yt-dlp, o `null`)
+  pasa a leerla de ese navegador; `DELETE` la olvida; `POST
+  /api/youtube/session/cookies` con `{ text }` (Netscape) guarda unas cookies
+  de YouTube y pasa a usarlas (`400` si no trae ninguna).
 - `GET /api/youtube` → además de `active`, `phase` (también `listing`: metiendo
-  lo bajado en la lista), `results`…, trae `job` (el turno de la descarga) y
+  lo bajado en la lista; y `waiting`: YouTube frenó y se reintenta en un rato), `results`…, trae `job` (el turno de la descarga) y
   `after`: `{ state: done | error, playlist, added, placed: [{n, id}], failed:
   [{n, item, label, reason}], skipped, order, job }` o `null`. `placed` dice qué
   fila de la tabla quedó con qué canción (el aviso `download_done` lo guarda
