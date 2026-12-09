@@ -14,6 +14,8 @@
  *   vuelve a una línea.
  * - Si el asistente está respondiendo, lo que mandas queda en cola: un chip
  *   por mensaje, con su × para quitarlo antes de que salga.
+ * - Ctrl+Z deshace y Ctrl+Shift+Z (o Ctrl+Y) rehace, con su propio
+ *   historial (textHistory.js): el del navegador no devolvía lo borrado.
  *
  * No sabe nada de la conversación: recibe el texto (v-model), si está
  * respondiendo y la cola, y avisa con eventos. La conversación vive en
@@ -30,6 +32,7 @@ import {
   watch
 } from 'vue'
 import Icon from './Icon.vue'
+import { createTextHistory } from '../composables/textHistory.js'
 
 const model = defineModel({ type: String, default: '' })
 const props = defineProps({
@@ -77,8 +80,53 @@ function preview(text) {
   return more > 0 ? `${head} (+${more} ${more === 1 ? 'línea' : 'líneas'})` : head
 }
 
+// ------------------------------------------------- deshacer y rehacer
+const history = createTextHistory()
+// lo que ya hubiera escrito (un borrador) es el punto de partida
+onMounted(() => history.reset(model.value))
+
+/** Apunta lo que acaba de cambiar al escribir, pegar o borrar. @param {Event} e */
+function onInput(e) {
+  fit()
+  const el = input.value
+  if (!el) return
+  const kind = /** @type {InputEvent} */ (e).inputType || 'other'
+  history.record(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, kind)
+}
+
+// lo que cambia el código (enviar lo vacía, un fallo lo devuelve) también es
+// un paso: Ctrl+Z tras enviar devuelve lo enviado
+watch(model, (v) => {
+  if (v !== history.current()) history.record(v, v.length, v.length, 'set')
+})
+
+/** Vuelve a un estado del historial, con su cursor. @param {{value: string, start: number, end: number} | null} st */
+function restore(st) {
+  if (!st) return
+  model.value = st.value
+  nextTick(() => {
+    const el = input.value
+    if (!el) return
+    if (el.value !== st.value) el.value = st.value
+    el.setSelectionRange(st.start, st.end)
+    fit()
+  })
+}
+
+/** Ctrl+Z, Ctrl+Shift+Z y Ctrl+Y. Devuelve si era uno de ellos. @param {KeyboardEvent} e */
+function undoKeys(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return false
+  const key = e.key.toLowerCase()
+  const redo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)
+  if (key !== 'z' && !redo) return false
+  e.preventDefault()
+  restore(redo ? history.redo() : history.undo())
+  return true
+}
+
 /** @param {KeyboardEvent} e */
 function onKeydown(e) {
+  if (undoKeys(e)) return
   if (e.key !== 'Enter') return
   // componiendo con un IME (japonés, chino, acentos muertos en algunos
   // sistemas): ese Enter confirma la composición, no envía
@@ -205,7 +253,7 @@ defineExpose({ focus: () => input.value?.focus() })
             :aria-describedby="helpId"
             spellcheck="true"
             @keydown="onKeydown"
-            @input="fit"
+            @input="onInput"
           ></textarea>
         </div>
       </div>
@@ -236,7 +284,7 @@ defineExpose({ focus: () => input.value?.focus() })
     <p :id="helpId" class="composer-help">
       <span class="composer-keys"
         ><kbd>Enter</kbd> {{ thinking ? 'lo deja en cola' : 'envía' }} ·
-        <kbd>Shift+Enter</kbd> nueva línea · admite markdown</span
+        <kbd>Shift+Enter</kbd> nueva línea · <kbd>Ctrl+Z</kbd> deshace · admite markdown</span
       >
       <span v-if="model.length > maxlength * 0.9" class="composer-count mono"
         >{{ model.length.toLocaleString('es') }} / {{ maxlength.toLocaleString('es') }}</span

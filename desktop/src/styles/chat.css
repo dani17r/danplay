@@ -859,7 +859,7 @@
   display: grid;
   /* la columna del estado, fija: cada fila es su propia rejilla y con un
      ancho automático no quedaban alineadas */
-  grid-template-columns: 2.2em 9.5em minmax(0, 1fr);
+  grid-template-columns: 2.2em 9.5em minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 2px 8px;
   min-width: 0;
@@ -868,6 +868,29 @@
 }
 .cs-row:nth-child(odd) {
   background: color-mix(in srgb, var(--panel2) 60%, transparent);
+}
+/* lo que se puede hacer con una fila: «Es esta» y la casilla de bajar */
+.cs-do {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+}
+.cs-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.cs-pick:not(:disabled):hover .pick-box:not(.on) {
+  border-color: var(--accent);
+}
+.cs-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .cs-n {
   text-align: right;
@@ -910,7 +933,8 @@
   .cs-row {
     grid-template-columns: 2em minmax(0, 1fr);
   }
-  .cs-main {
+  .cs-main,
+  .cs-do {
     grid-column: 2;
   }
   .cc-row {

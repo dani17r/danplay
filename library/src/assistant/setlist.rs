@@ -553,6 +553,8 @@ pub fn row(item: &Dict, res: &Outcome) -> Result<Dict, Error> {
         ),
         ("in_list", false.into()),
         ("kind", or_empty(get(item, "kind")).into()),
+        // lo que se busca en YouTube si la persona la quiere bajar desde la tabla
+        ("query", youtube_query(item).into()),
         ("_item", Value::Object(item.clone())),
     ]))
 }

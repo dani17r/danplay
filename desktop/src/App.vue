@@ -612,13 +612,13 @@ async function savePlayerList() {
   }
 }
 
-/** Vacía la lista del reproductor. Ni toca los archivos ni lo ya guardado. */
-async function discardPlayerList() {
+/** Limpia el historial del reproductor. Ni toca los archivos ni lo ya guardado. */
+async function clearPlayerList() {
   const ok = await ask({
-    title: '¿Descartar la lista?',
+    title: '¿Limpiar el reproductor?',
     message:
-      'Se vacía la lista del reproductor. Los archivos siguen donde estén, y las listas que hayas guardado no se tocan.',
-    okLabel: 'Descartar',
+      'Se borra el historial de lo que abriste en el reproductor. Los archivos siguen donde estén, y las listas que hayas guardado no se tocan.',
+    okLabel: 'Limpiar',
     danger: true
   })
   if (!ok) return
@@ -1505,8 +1505,12 @@ function onUpdated(song) {
               <button class="btn mini" @click="savePlayerList">
                 <Icon n="save" :t="13" /> Guardar
               </button>
-              <button class="btn mini" @click="discardPlayerList">
-                <Icon n="trash" :t="13" /> Descartar
+              <button
+                class="btn mini"
+                title="Borrar el historial del reproductor"
+                @click="clearPlayerList"
+              >
+                <Icon n="broom" :t="13" /> Limpiar
               </button>
             </template>
             <Loading

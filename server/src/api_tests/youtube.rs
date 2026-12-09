@@ -1332,3 +1332,149 @@ fn without_yt_dlp_and_without_network_the_download_says_why() {
         "no tenía nada con qué bajar"
     );
 }
+
+/// Los argumentos de la última descarga que vio el yt-dlp de mentira.
+fn last_download(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .expect("registro")
+        .lines()
+        .rfind(|l| l.contains("--output"))
+        .expect("la descarga")
+        .split('\t')
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Con la sesión de la ventana, cada descarga lleva una copia de sus cookies
+/// que se borra al acabar (la guardada no se toca y es solo para su dueño);
+/// con la de un navegador, yt-dlp las lee de él; sin sesión, nada.
+#[test]
+fn the_youtube_session_goes_with_each_download() {
+    let Some((app, log)) = ytdl() else { return };
+    assert_eq!(get(&app, "/api/youtube/session")["source"], "none");
+    let cookies =
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tsecreto\n";
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/youtube/session/cookies",
+        Some(json!({"text": cookies})),
+    );
+    assert_eq!(s, 200, "{v}");
+    assert!(v["source"] == "window" && v["signed_in"] == true, "{v}");
+    let saved = crate::services::ytsession::cookies_path(&app);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&saved)
+            .expect("guardadas")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert_eq!(one(&app, "https://youtu.be/uno")["ok"], true);
+    let args = last_download(&log);
+    let at = args
+        .iter()
+        .position(|a| a == "--cookies")
+        .expect("--cookies");
+    let copy = PathBuf::from(&args[at + 1]);
+    assert_ne!(copy, saved, "una copia, no las guardadas");
+    assert!(!copy.exists(), "la copia se borra al acabar");
+    assert_eq!(std::fs::read_to_string(&saved).expect("siguen"), cookies);
+
+    let (s, v) = call(
+        &app,
+        "PUT",
+        "/api/youtube/session",
+        Some(json!({"browser": "firefox"})),
+    );
+    assert!(s == 200 && v["source"] == "browser", "{v}");
+    one(&app, "https://youtu.be/dos");
+    let args = last_download(&log);
+    let at = args
+        .iter()
+        .position(|a| a == "--cookies-from-browser")
+        .expect("del navegador");
+    assert_eq!(args[at + 1], "firefox");
+    assert!(!args.iter().any(|a| a == "--cookies"));
+
+    let (s, _) = call(
+        &app,
+        "PUT",
+        "/api/youtube/session",
+        Some(json!({"browser": "netscape"})),
+    );
+    assert_eq!(s, 400);
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/youtube/session/cookies",
+        Some(json!({"text": "hola"})),
+    );
+    assert_eq!(s, 400, "sin cookies de YouTube no vale");
+
+    let (s, v) = call(&app, "DELETE", "/api/youtube/session", None);
+    assert!(s == 200 && v["source"] == "none", "{v}");
+    assert!(!saved.exists());
+    add_video(
+        &tools_of(&app),
+        "tres",
+        json!({"title": "Otra Cancion", "uploader": "Alguien", "duration": 120}),
+    );
+    assert_eq!(one(&app, "https://youtu.be/tres")["ok"], true);
+    let args = last_download(&log);
+    assert!(
+        args.iter().any(|a| a.ends_with("youtu.be/tres")),
+        "{args:?}"
+    );
+    assert!(!args.iter().any(|a| a.starts_with("--cookies")), "{args:?}");
+}
+
+/// Si YouTube frena una descarga («no eres un robot»), se espera y se
+/// reintenta; si sigue frenando, las que quedan no se le piden.
+#[test]
+fn a_blocked_download_is_tried_again_and_the_rest_wait() {
+    let Some((app, log)) = ytdl() else { return };
+    let bot =
+        "ERROR: [youtube] uno: Sign in to confirm you’re not a bot. Use --cookies-from-browser";
+    let file = tools_of(&app).join("mensaje.txt");
+    std::fs::write(&file, bot).expect("mensaje");
+    let count = tools_of(&app).join("veces.txt");
+    // la primera descarga, frenada; las demás pasan
+    answer(
+        &app,
+        &format!(
+            "case \" $* \" in *\" --output \"*) n=$(cat '{c}' 2>/dev/null || echo 0); echo $((n+1)) > '{c}'; \
+             [ \"$n\" -lt 1 ] && {{ cat '{f}' >&2; exit 1; }};; esac\n",
+            c = count.display(),
+            f = file.display()
+        ),
+    );
+    let urls = [
+        "https://youtu.be/uno".to_owned(),
+        "https://youtu.be/dos".to_owned(),
+    ];
+    let rs = youtube::run_many(&app, &urls, &Wanted::default(), false, None, None);
+    assert!(rs.iter().all(|r| r["ok"] == true), "{rs:?}");
+
+    // siempre frenada: la primera se intenta tres veces y la segunda ni se pide
+    std::fs::write(&log, "").expect("registro");
+    failing(&app, bot);
+    let rs = youtube::run_many(&app, &urls, &Wanted::default(), false, None, None);
+    assert_eq!(rs.len(), 2, "{rs:?}");
+    assert!(rs.iter().all(|r| r["ok"] == false), "{rs:?}");
+    assert_eq!(
+        youtube::failure_kind(text(&rs[1], "reason")),
+        "bot",
+        "{rs:?}"
+    );
+    assert_eq!(text(&rs[1], "requested"), "https://youtu.be/dos");
+    let calls = std::fs::read_to_string(&log).expect("registro");
+    let asked = |id: &str| {
+        calls
+            .lines()
+            .filter(|l| l.contains(&format!("youtu.be/{id}\t")))
+            .count()
+    };
+    assert_eq!((asked("uno"), asked("dos")), (3, 0), "{calls}");
+}

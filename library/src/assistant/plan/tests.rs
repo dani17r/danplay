@@ -434,6 +434,11 @@ fn the_selection_builds_what_is_downloaded() {
         args["items"],
         json!(["https://www.youtube.com/watch?v=fakeVideo01"])
     );
+    // el archivo se nombra con lo que se pidió, no con el título del vídeo
+    assert_eq!(
+        args["labels"],
+        json!({"https://www.youtube.com/watch?v=fakeVideo01": "Uno"})
+    );
     let after = after.expect("lo de la prueba");
     assert_eq!(
         after["slots"][1],

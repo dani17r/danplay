@@ -34,7 +34,9 @@
 use crate::app::{App, path_str};
 use crate::error::ApiError;
 use crate::jobs::JobError;
-use crate::services::{folders, ingest, library as lib, songs, stems, tags, tools, ytdlp};
+use crate::services::{
+    folders, ingest, library as lib, songs, stems, tags, tools, ytdlp, ytsession,
+};
 use library::index::{Dict, history, search};
 use library::paths;
 use library::text;
@@ -443,6 +445,9 @@ fn info_unlocked(
     };
     let rt = ytdlp::js_runtime(app, false);
     let mut args = ytdlp::base_args(rt.as_ref(), true);
+    // con la sesión de YouTube (si la hay), que no pida «no eres un robot»
+    let session = ytsession::for_run(app);
+    args.extend(session.args.iter().cloned());
     args.extend(ytdlp::query_args(&url, timeout));
     let ran = match ytdlp::run(
         &exe.path,
@@ -562,6 +567,8 @@ pub fn download_one(
     let outtmpl = yt::outtmpl(&tmp.path().to_string_lossy());
     let rt = ytdlp::js_runtime(app, false);
     let mut args = ytdlp::base_args(rt.as_ref(), false);
+    let session = ytsession::for_run(app);
+    args.extend(session.args.iter().cloned());
     let ffmpeg = app.tool("ffmpeg");
     args.extend(ytdlp::download_args(
         &outtmpl,
@@ -1100,6 +1107,7 @@ fn each_query(
     current: &mut String,
     fetch: Fetch<'_>,
 ) -> Result<(), String> {
+    let mut gave_up: Option<String> = None;
     for (position, query) in queries.iter().enumerate() {
         if canceled(app) {
             break;
@@ -1118,23 +1126,37 @@ fn each_query(
             }
             publish(app, &p, token);
         };
-        // en las pruebas, la descarga de mentira de `testing` va por delante
-        // de la que se le pase
-        #[cfg(test)]
-        let fake = app
-            .downloads
-            .testing
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .download
-            .clone();
-        #[cfg(test)]
-        let mut rs = match fake {
-            Some(fake) => fake(query)?,
-            None => fetch(app, query, w, &mut step, &|| canceled(app))?,
+        // YouTube frenó («no eres un robot», 429) y ya se reintentó: las que
+        // quedan fallarían igual, y insistir alarga el bloqueo
+        if let Some(why) = &gave_up {
+            let mut f = failure(why);
+            f.insert("requested".into(), json!(query));
+            done.push(f);
+            put(app, token, vec![("results", results_value(done))]);
+            continue;
+        }
+        let mut tries = 0;
+        let mut rs = loop {
+            let rs = fetch_one(app, query, w, &mut step, fetch)?;
+            let Some(why) = blocked(&rs) else { break rs };
+            if tries >= BLOCKED_WAITS.len() || canceled(app) {
+                gave_up = Some(why);
+                break rs;
+            }
+            // una pausa y otra vez: casi siempre pasa sola en un minuto
+            let mut p = Map::new();
+            p.insert("phase".into(), json!("waiting"));
+            p.insert("name".into(), json!(query));
+            publish(app, &p, token);
+            log::info!(
+                "YouTube frenó «{query}» ({why}): reintento en {:?}",
+                BLOCKED_WAITS[tries]
+            );
+            if wait_unless_canceled(app, BLOCKED_WAITS[tries]) {
+                break rs;
+            }
+            tries += 1;
         };
-        #[cfg(not(test))]
-        let mut rs = fetch(app, query, w, &mut step, &|| canceled(app))?;
         for r in &mut rs {
             r.entry("requested").or_insert_with(|| json!(query));
         }
@@ -1142,6 +1164,67 @@ fn each_query(
         put(app, token, vec![("results", results_value(done))]);
     }
     Ok(())
+}
+
+/// Lo que se espera antes de cada reintento de una que YouTube frenó.
+#[cfg(not(test))]
+const BLOCKED_WAITS: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(75)];
+#[cfg(test)]
+const BLOCKED_WAITS: [Duration; 2] = [Duration::from_millis(5), Duration::from_millis(5)];
+
+/// Una consulta de `each_query` (en las pruebas, la descarga de mentira de
+/// `testing` va por delante de la que se le pase).
+fn fetch_one(
+    app: &App,
+    query: &str,
+    w: &Wanted,
+    step: &mut dyn FnMut(Map<String, Value>),
+    fetch: Fetch<'_>,
+) -> Result<Vec<Map<String, Value>>, String> {
+    #[cfg(test)]
+    {
+        let fake = app
+            .downloads
+            .testing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .download
+            .clone();
+        if let Some(fake) = fake {
+            return fake(query);
+        }
+    }
+    fetch(app, query, w, step, &|| canceled(app))
+}
+
+/// El motivo, si TODO lo de una consulta falló porque YouTube frenó.
+fn blocked(rs: &[Map<String, Value>]) -> Option<String> {
+    let reasons: Vec<&str> = rs
+        .iter()
+        .filter(|r| r.get("ok") != Some(&json!(true)))
+        .map(|r| r.get("reason").and_then(Value::as_str).unwrap_or(""))
+        .collect();
+    let all = !rs.is_empty() && reasons.len() == rs.len();
+    let first = reasons.first().copied().unwrap_or("");
+    (all && reasons
+        .iter()
+        .all(|why| matches!(failure_kind(why), "bot" | "rate")))
+    .then(|| first.to_owned())
+}
+
+/// Espera, mirando si se cancela. true si se canceló.
+fn wait_unless_canceled(app: &App, d: Duration) -> bool {
+    let end = Instant::now() + d;
+    loop {
+        if canceled(app) {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= end {
+            return false;
+        }
+        std::thread::sleep((end - now).min(Duration::from_millis(250)));
+    }
 }
 
 fn results_value(done: &[Map<String, Value>]) -> Value {

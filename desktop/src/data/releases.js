@@ -17,6 +17,20 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.50.0',
+    date: '2026-12-09',
+    summary:
+      'Baja listas enteras con tu sesión de YouTube y arregla las listas del chat fila a fila.',
+    items: [
+      'Entra en YouTube desde la app (Ajustes → Sesión de YouTube) y deja de pedirte que no eres un robot.',
+      'Si YouTube frena una descarga, espera y lo reintenta solo.',
+      'En la tabla de una lista: «Es esta» da por buena una dudosa y «Bajar de YouTube» baja las marcadas.',
+      'Ctrl+Z y Ctrl+Shift+Z deshacen y rehacen en la caja del chat.',
+      'Una X en el reproductor quita lo que suena; «Descartar» ahora es «Limpiar».',
+      'El chat entiende «las dudosas están bien, descarga las que faltan» a la primera.'
+    ]
+  },
+  {
     version: '1.49.1',
     date: '2026-12-09',
     summary: 'La barra al preparar una canción para el celular ya no vuelve atrás.',

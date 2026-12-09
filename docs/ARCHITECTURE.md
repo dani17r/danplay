@@ -1838,7 +1838,16 @@ app que llevan su `ref`, y de `GET /api/chat/confirm/{id}` al reabrir. Un «sí�
 o un «no» corto escrito contesta la tarjeta viva sin llamar al modelo. Borrar
 sigue preguntando en un diálogo, fuera del turno, y los diálogos van en cola.
 La tabla de una lista trae «Dejar solo estas», «Ordenar como mi lista» y
-«Deshacer», que van directos a la lista. Una franja bajo la cabecera dice
+«Deshacer», que van directos a la lista. Desde la 1.50 también se arregla por
+filas: «Es esta» da por buena una dudosa y la mete en su sitio (antes de la
+primera de las siguientes que ya esté), y deja un aviso `sheet_fix` con la
+`key` de la tabla y la fila (`filled`) que al reabrir la vuelve a marcar.
+«Bajar de YouTube» manda las filas marcadas (las que faltan, y las dudosas que
+se marquen) a `POST /api/chat/download-rows`, que registra la tarjeta de
+descarga de siempre con un «después» hecho de esas filas y de las que ya están
+(`keep`): al terminar, cada una entra en su sitio. La tarjeta va en un mensaje
+aparte que nombra su tabla (`sheet`), para que el aviso de fin la encuentre.
+Una franja bajo la cabecera dice
 cuándo el proveedor elegido falla y quién contesta en su lugar.
 
 **Reproducir no lo puede hacer él.** El audio y la cola los maneja Rust, así
@@ -2152,6 +2161,38 @@ el `PATH`, y se le pasa a yt-dlp; si no hay ninguno, Descargas dice qué
 instalar. Los paquetes llevan QuickJS-NG dentro (`qjs`, 2 MB), como ffmpeg:
 antes era Deno, que resolvía unos 5 segundos antes por descarga pero pesaba
 93 MB en cada paquete. Si el sistema tiene Deno o Node, se prefieren.
+
+## La sesión de YouTube
+
+Sin sesión, tras unas cuantas descargas seguidas YouTube contesta «Sign in to
+confirm you're not a bot» y no deja bajar nada más durante un rato: la lista
+del domingo se quedaba a medias. Con las cookies de una cuenta iniciada no
+pasa. Desde la 1.50 hay dos maneras de dárselas a yt-dlp
+(`library::ytsession`, `services::ytsession`):
+
+- **La ventana de YouTube** (`ytlogin.rs`, solo escritorio). Abre la página de
+  entrada de Google para YouTube en una ventana sin permisos (no habla con la
+  app). La app la vigila desde Rust: cuando ve la cuenta iniciada (`SAPISID`
+  y compañía) y la página ya está en YouTube, lee sus cookies de YouTube y
+  Google y las guarda en `youtube-cookies.txt` (carpeta de configuración,
+  formato de Netscape, 0600, `write_private`), y la cierra. Si la persona la
+  cierra antes, se guardan solo si ya había entrado: lo que hubiera (la de un
+  navegador) no se pisa con unas sin cuenta.
+- **La de un navegador del equipo** (`--cookies-from-browser`): yt-dlp las lee
+  de él al bajar, sin copiarlas. Se ofrecen los que tienen perfil en la
+  carpeta del usuario.
+
+Qué se usa lo dice `youtube-session.json`. Cada llamada a yt-dlp (búsquedas y
+descargas) lleva su **copia** del archivo de cookies, que se borra al acabar:
+yt-dlp reescribe al terminar el archivo que se le pasa, y las búsquedas de una
+tarjeta van en paralelo. «Olvidar la sesión» borra el archivo y, en la app,
+las cookies de YouTube y Google de su almacén de WebView.
+
+Aun así YouTube puede frenar. **La descarga de varias espera y reintenta**: si
+todo lo de una consulta falla por «no eres un robot» o 429, publica
+`phase: "waiting"`, espera 30 s y luego 75 s y lo vuelve a pedir. Si sigue
+frenando, las que quedan se dan por falladas con ese motivo sin pedírselas a
+YouTube: insistir alarga el bloqueo.
 
 ## Fundidos y cambios sin corte
 

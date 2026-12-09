@@ -33,6 +33,7 @@ pub const ROUTES: &[Route] = &[
     Route::get("/api/chat/confirm/{entry_id}", chat_confirm_status),
     Route::get("/api/chat/plan/{entry_id}", chat_plan),
     Route::post("/api/chat/plan/{entry_id}/cancel", chat_plan_cancel),
+    Route::post("/api/chat/download-rows", download_rows),
     Route::get("/api/chat/tools", chat_tools),
 ];
 
@@ -659,7 +660,8 @@ fn confirm_registered(
         finish
     });
     let mut wanted = tools::wanted_of(&entry.args);
-    wanted.labels = labels_of(after.as_ref());
+    // los de la lista mandan sobre los de la búsqueda
+    wanted.labels.extend(labels_of(after.as_ref()));
     youtube::start_many(app, items.clone(), wanted, token, on_done);
     let n = items.len();
     let mut text = downloading_text(n);
@@ -696,6 +698,84 @@ fn confirm_registered(
 
 fn entry_id(ctx: &mut Ctx<'_>) -> String {
     ctx.path().str("entry_id").max_len(40).required()
+}
+
+/// La tarjeta de permiso para bajar filas de la tabla de una lista, pedida
+/// con sus botones («Bajar las marcadas»): las que faltan y las dudosas que
+/// la persona quiere de YouTube. Lo bajado entra en la lista en el sitio de
+/// su fila (`keep` son las que ya están, en el orden de la tabla). No baja
+/// nada: devuelve la tarjeta, que busca cada una y espera el «sí».
+fn download_rows(ctx: &mut Ctx<'_>) -> Result<Reply, ApiError> {
+    use library::assistant::plan::{MAX_DOWNLOADS, MAX_SLOTS};
+    let mut b = ctx.body()?;
+    let chat_id = b.int("chat_id").ge(1).opt();
+    let playlist = b.int("playlist").ge(1).required();
+    let force = b.bool("force").or(false);
+    let mut rows: Vec<(i64, String, String, String)> = Vec::new();
+    for mut r in b.objects("rows", true).unwrap_or_default() {
+        let n = r.int("n").ge(1).le(10_000).required();
+        let item = r.str("item").min_len(1).max_len(400).required();
+        let label = r.str("label").max_len(200).or("");
+        let note = r.str("note").max_len(200).or("");
+        b.absorb(r);
+        rows.push((n, item, label, note));
+    }
+    let mut keep: Vec<(i64, i64)> = Vec::new();
+    for mut k in b.objects("keep", true).unwrap_or_default() {
+        let n = k.int("n").ge(1).le(10_000).required();
+        let id = k.int("id").ge(1).required();
+        b.absorb(k);
+        keep.push((n, id));
+    }
+    if !b.has_errors() && (rows.is_empty() || rows.len() > MAX_DOWNLOADS) {
+        let input = b.raw().get("rows").cloned().unwrap_or(Value::Null);
+        let why = if rows.is_empty() {
+            "no hay nada marcado para bajar".to_owned()
+        } else {
+            format!("como mucho {MAX_DOWNLOADS} de una vez")
+        };
+        b.push_error("value_error", Some("rows"), &why, &input, None);
+    }
+    ctx.done(b)?;
+    let app = ctx.app;
+    let Some(pl) = crate::services::playlists::by_id(app, playlist)? else {
+        return Err(ApiError::not_found("esa lista ya no existe"));
+    };
+    if !youtube::available(app) {
+        return Err(ApiError::http(503, youtube::unavailable_reason(app)));
+    }
+    // los huecos en el orden de la tabla: lo que se queda y lo que se baja
+    let mut slots: Vec<(i64, Value)> = keep
+        .iter()
+        .map(|(n, id)| (*n, json!({"n": n, "id": id})))
+        .chain(
+            rows.iter()
+                // el nombre de cada hueco lo pone el plan, de su fila
+                .map(|(n, item, _, _)| (*n, json!({"n": n, "item": item}))),
+        )
+        .collect();
+    slots.sort_by_key(|(n, _)| *n);
+    let slots: Vec<Value> = slots.into_iter().map(|(_, s)| s).take(MAX_SLOTS).collect();
+    let items: Vec<&String> = rows.iter().map(|(_, item, _, _)| item).collect();
+    let plan_rows: Vec<Value> = rows
+        .iter()
+        .map(|(n, item, label, note)| {
+            json!({"n": n, "item": item, "label": label, "note": note, "checked": true})
+        })
+        .collect();
+    let after = json!({
+        "playlist": {"id": playlist, "name": pl.get("name")},
+        "slots": slots,
+    });
+    let clean = json!({"items": items, "file_it": true, "force": force});
+    let spec = json!({"rows": plan_rows, "already": []});
+    let mut confirm = plan::register(app, "download_music", &clean, &spec, &after, chat_id)
+        .map_err(|e| match e {
+            plan::RegisterError::Value(m) => ApiError::bad_request(m),
+            plan::RegisterError::Other(m) => ApiError::internal(m),
+        })?;
+    confirm.insert("args".into(), clean);
+    Ok(json!({"confirm": confirm}).into())
 }
 
 /// Si la propuesta se puede aceptar: {state, tool, summary}.
@@ -758,6 +838,39 @@ mod tests {
         }
         let r = crate::handle(app, &req);
         (r.status, r.json_value().unwrap_or(Value::Null))
+    }
+
+    /// «Bajar las marcadas» de la tabla de una lista: la tarjeta de permiso
+    /// con esas filas, que al terminar mete cada una en su sitio.
+    #[test]
+    fn the_rows_of_a_list_ask_to_be_downloaded() {
+        let app = crate::tests::app();
+        let path = "/api/chat/download-rows";
+        let (s, v) = call(&app, "POST", path, Some(json!({"playlist": 1, "rows": []})));
+        assert_eq!(s, 422, "{v}");
+        let row = json!({"n": 2, "item": "Amor sin Condición Bethel", "label": "Amor sin Condición - Bethel"});
+        let (s, _) = call(
+            &app,
+            "POST",
+            path,
+            Some(json!({"playlist": 999, "rows": [row]})),
+        );
+        assert_eq!(s, 404);
+        let pl = crate::services::playlists::create(&app, "vigilia", None, None).expect("lista");
+        let pid = pl["id"].as_i64().expect("id");
+        let body = json!({"playlist": pid, "rows": [row], "keep": [], "force": true});
+        let (s, v) = call(&app, "POST", path, Some(body));
+        // sin yt-dlp en el PATH, 503 con el porqué
+        if s == 503 {
+            assert!(v["detail"].as_str().is_some_and(|d| !d.is_empty()));
+            return;
+        }
+        assert_eq!(s, 200, "{v}");
+        let c = &v["confirm"];
+        assert_eq!(c["tool"], "download_music");
+        assert_eq!(c["args"]["items"], json!(["Amor sin Condición Bethel"]));
+        assert_eq!(c["args"]["force"], true);
+        assert!(c["id"].as_str().is_some_and(|id| !id.is_empty()));
     }
 
     #[test]

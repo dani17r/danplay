@@ -23,6 +23,7 @@ import { useChat, DRAFT_MAX, QUEUE_MAX } from '../composables/useChat.js'
 import { useAiSetup } from '../composables/useAiSetup.js'
 import { onClickOutside } from '../composables/useClickOutside.js'
 import { notify } from '../composables/useNotices.js'
+import { useYoutubeSession, hasSession } from '../composables/useYoutubeSession.js'
 import { renderMarkdown } from '../utils/markdown.js'
 import Icon from './Icon.vue'
 import TextField from './ui/TextField.vue'
@@ -38,6 +39,17 @@ import Loading from './ui/Loading.vue'
 import '../styles/chat.css'
 
 const chat = useChat()
+const yt = useYoutubeSession()
+
+/** Si el mensaje cuenta que YouTube frenó por «no eres un robot». @param {any} m */
+const robotBlocked = (m) => m.role === 'ai' && /no eres un robot/.test(m.text || '')
+
+/** Entrar en YouTube desde el chat; con la sesión lista, se dice. */
+async function enterYoutube() {
+  const s = await yt.signIn()
+  if (hasSession(s)) await chat.youtubeReady()
+  else if (s) notify('No entraste con tu cuenta: YouTube puede seguir frenando las descargas.')
+}
 const {
   messages,
   draft,
@@ -64,6 +76,8 @@ const PHASES = {
   filing: 'Identificando y archivando',
   // la descarga pedida para una lista: metiendo cada una en su sitio
   listing: 'Metiendo en la lista',
+  // YouTube frenó: se espera un poco y se reintenta solo
+  waiting: 'YouTube pidió una pausa: reintento en un momento',
   done: 'Terminado',
   canceled: 'Cancelado'
 }
@@ -786,6 +800,15 @@ onUnmounted(() => {
             @click="chat.resend(m)"
           >
             <Icon n="redo" :t="12" /> Reenviar
+          </button>
+        </div>
+        <!-- YouTube frenó por «no eres un robot»: entrar con la cuenta lo arregla -->
+        <div
+          v-if="robotBlocked(m) && yt.canSignIn && !hasSession(yt.session.value)"
+          class="chat-msg-actions"
+        >
+          <button type="button" class="btn mini primary" @click="enterYoutube">
+            <Icon n="key" :t="12" /> Entrar en YouTube
           </button>
         </div>
         <ChatSetlistCard v-if="hasSetlist(m)" :msg="m" />

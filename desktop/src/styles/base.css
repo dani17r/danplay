@@ -979,6 +979,18 @@ tbody tr:hover .row-n {
   grid-area: info;
   min-width: 0;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pl-text {
+  flex: 1;
+  min-width: 0;
+}
+.player .pl-unload {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
 }
 .pl-controls {
   grid-area: controls;

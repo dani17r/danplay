@@ -673,6 +673,9 @@ impl Card {
             }
         };
         let mut wanted: Vec<String> = Vec::new();
+        // lo que escribió quien la pidió, para cada búsqueda: con él se nombra
+        // el archivo (el título del vídeo trae canal, «Official Video»…)
+        let mut labels = Dict::new();
         let mut target_of: HashMap<&str, String> = HashMap::new();
         let mut refused: HashMap<&str, String> = HashMap::new();
         for i in chosen {
@@ -692,6 +695,10 @@ impl Card {
             if !wanted.iter().any(|w| w == target) {
                 wanted.push(target.to_owned());
             }
+            let said = if r.label.is_empty() { &r.item } else { &r.label };
+            if r.kind == "texto" && said.trim() != target {
+                labels.insert(target.to_owned(), datum(said, 120).into());
+            }
         }
         if wanted.is_empty() {
             return Err(Selection::Nothing(NOTHING_CHECKED.into()));
@@ -701,6 +708,9 @@ impl Card {
             "items".into(),
             Value::Array(wanted.into_iter().map(Value::from).collect()),
         );
+        if !labels.is_empty() {
+            out.insert("labels".into(), Value::Object(labels));
+        }
         if after.is_null() {
             return Ok((out, None));
         }

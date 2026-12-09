@@ -7,7 +7,7 @@
 use crate::error::ApiError;
 use crate::jobs::started;
 use crate::router::{Ctx, Reply, Route};
-use crate::services::{youtube, ytdlp};
+use crate::services::{youtube, ytdlp, ytsession};
 use crate::validate::Fields;
 use serde_json::{Map, Value, json};
 
@@ -21,7 +21,50 @@ pub const ROUTES: &[Route] = &[
     Route::get("/api/downloads/history", downloads_history),
     Route::delete("/api/downloads/history", clear_downloads_history),
     Route::post("/api/youtube/cancel", youtube_cancel),
+    Route::get("/api/youtube/session", youtube_session),
+    Route::put("/api/youtube/session", youtube_session_browser),
+    Route::delete("/api/youtube/session", youtube_session_forget),
+    Route::post("/api/youtube/session/cookies", youtube_session_cookies),
 ];
+
+/// La sesión de YouTube con la que se baja (ver `services::ytsession`): la
+/// de la ventana, la de un navegador o ninguna, y los navegadores que hay.
+fn youtube_session(ctx: &mut Ctx<'_>) -> Result<Reply, ApiError> {
+    ctx.check()?;
+    Ok(Value::Object(ytsession::status(ctx.app)).into())
+}
+
+/// Bajar con la sesión de un navegador (`{"browser": "firefox"}`), o dejar
+/// de hacerlo (`null`).
+fn youtube_session_browser(ctx: &mut Ctx<'_>) -> Result<Reply, ApiError> {
+    let mut b = ctx.body()?;
+    let browser = b.str("browser").min_len(1).max_len(20).nullable();
+    ctx.done(b)?;
+    ytsession::use_browser(ctx.app, browser.as_deref())
+        .map(|v| Value::Object(v).into())
+        .map_err(ApiError::bad_request)
+}
+
+/// Olvida la sesión guardada: se baja sin ella.
+fn youtube_session_forget(ctx: &mut Ctx<'_>) -> Result<Reply, ApiError> {
+    ctx.check()?;
+    Ok(Value::Object(ytsession::forget(ctx.app)).into())
+}
+
+/// Guarda las cookies de YouTube (las de la ventana de la app, o un
+/// cookies.txt en el formato de Netscape) y pasa a bajar con ellas.
+fn youtube_session_cookies(ctx: &mut Ctx<'_>) -> Result<Reply, ApiError> {
+    let mut b = ctx.body()?;
+    let text = b
+        .str("text")
+        .min_len(1)
+        .max_len(library::ytsession::MAX_BYTES)
+        .required();
+    ctx.done(b)?;
+    ytsession::save_cookies(ctx.app, &text)
+        .map(|v| Value::Object(v).into())
+        .map_err(ApiError::bad_request)
+}
 
 /// El estado de la descarga en curso, y qué yt-dlp hay: la versión en uso
 /// (la bajada al actualizar o la de la app), la que viaja con la app, y el

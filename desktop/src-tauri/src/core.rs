@@ -245,6 +245,12 @@ impl Core {
 
     /// Para lo que el nucleo tenga en marcha (el vigilante de carpetas, los
     /// procesos del pulso y del separador, el diario).
+    /// El nucleo de este proceso (para lo que la app hace con el sin pasar
+    /// por una peticion: guardar la sesion de YouTube de su ventana).
+    pub fn server(&self) -> &server::App {
+        &self.app
+    }
+
     pub fn stop(&self) {
         // lo primero: que la vigilancia no pregunte a un nucleo que se va
         self.stopping.store(true, Ordering::SeqCst);

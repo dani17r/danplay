@@ -759,7 +759,11 @@ describe('the setlist table', () => {
     const w = await mountView()
     await typeText(w, 'verifica la lista')
     expect(w.find('.cs').text()).toContain('Comprobada, sin cambios')
-    expect(w.findAll('.cs-actions .btn').map((b) => b.text())).toEqual(['Dejar solo estas'])
+    const fixes = w
+      .findAll('.cs-actions .btn')
+      .map((b) => b.text())
+      .filter((t) => !t.startsWith('Bajar de YouTube'))
+    expect(fixes).toEqual(['Dejar solo estas'])
   })
 
   it('when long, it collapses; no overflow with very long titles', async () => {
@@ -1186,5 +1190,90 @@ describe('what changes the library and what is seen outside the chat', () => {
     const odd = 'a\nb' + String.fromCharCode(0x202e) + 'c' + String.fromCharCode(0x200b) + 'd'
     expect(datum(odd)).toBe('a b c d')
     expect(datum('x'.repeat(200), 10)).toBe('xxxxxxxxx…')
+  })
+})
+
+describe('the setlist table: each row can be fixed', () => {
+  beforeEach(() => {
+    held.state.songs = [
+      song(1, { title: 'Digno De Adorar', artist: 'Autor' }),
+      song(3, { title: 'Rey Infinito', artist: 'Grupo' }),
+      song(5, { title: 'Tomalo', artist: 'Hillsong' })
+    ]
+    held.state.playlistSongs = [1, 3].map((i) => held.state.songs.find((s) => s.id === i))
+  })
+
+  /** Una comprobada: la 2 dudosa (no está), la 4 falta. */
+  const checked = () =>
+    list({
+      mode: 'check',
+      applied: false,
+      extras_in_list: [],
+      order_differs: false,
+      rows: [
+        list().rows[0],
+        {
+          n: 2,
+          title: 'Tómalo - Hillsong',
+          status: 'probable',
+          song: { id: 5, artist: 'Hillsong', title: 'Tomalo' },
+          alts: [],
+          note: '',
+          link: null,
+          in_list: false,
+          kind: '',
+          query: 'hillsong tomalo'
+        },
+        { ...list().rows[2], in_list: true },
+        { ...list().rows[3], query: 'cena del senor cancion' }
+      ]
+    })
+
+  it('«Es esta» puts the doubtful one in its place in the list and says so', async () => {
+    held.replies.push({ text: 'Comprobé…', tools: [], setlist: checked() })
+    const w = await mountView()
+    await typeText(w, 'verifica la lista domingo')
+    const doubt = w.findAll('.cs-row')[1]
+    expect(doubt.text()).toContain('dudosa')
+    await settle()
+    await doubt.find('.cs-do .btn').trigger('click')
+    await flushPromises()
+    // entre la 1 y la 3, como en la tabla
+    expect(held.api.setPlaylistSongs).toHaveBeenCalledWith(7, [1, 5, 3])
+    expect(w.findAll('.cs-row')[1].text()).toContain('la diste por buena')
+    const said = useChat().messages.value.at(-1)
+    expect(said.event).toBe('sheet_fix')
+    expect(said.text).toContain('Di por buena «Hillsong - Tomalo»')
+    expect(said.filled).toEqual([{ n: 2, song: { id: 5, artist: 'Hillsong', title: 'Tomalo' } }])
+  })
+
+  it('«Bajar de YouTube» asks for the marked rows: the missing ones, and the doubtful ones if marked', async () => {
+    held.replies.push({ text: 'Comprobé…', tools: [], setlist: checked() })
+    const w = await mountView()
+    await typeText(w, 'verifica la lista domingo')
+    await settle()
+    const button = () => w.findAll('.cs-actions .btn').find((b) => b.text().startsWith('Bajar'))
+    expect(button()?.text()).toBe('Bajar de YouTube (1)')
+    // la dudosa también, por si no es la misma
+    await w.findAll('.cs-row')[1].find('.cs-pick').trigger('click')
+    expect(button()?.text()).toBe('Bajar de YouTube (2)')
+    await button()?.trigger('click')
+    await flushPromises()
+    expect(held.api.chatDownloadRows).toHaveBeenCalledTimes(1)
+    const body = held.api.chatDownloadRows.mock.calls[0][0]
+    expect(body.playlist).toBe(7)
+    expect(body.force).toBe(true)
+    expect(body.rows.map((/** @type {any} */ r) => [r.n, r.item])).toEqual([
+      [2, 'hillsong tomalo'],
+      [4, 'cena del senor cancion']
+    ])
+    expect(body.keep).toEqual([
+      { n: 1, id: 1 },
+      { n: 3, id: 3 }
+    ])
+    // la tarjeta de descarga de siempre, buscando
+    await flushPromises()
+    expect(w.find('.chat-card.cc').exists()).toBe(true)
+    expect(useChat().messages.value.at(-1).confirm?.id).toBe('filas')
   })
 })

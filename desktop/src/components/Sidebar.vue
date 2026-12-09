@@ -75,7 +75,8 @@ const downloadTitle = computed(() => {
       starting: 'Preparando',
       downloading: 'Bajando',
       converting: 'Convirtiendo a mp3',
-      filing: 'Identificando y archivando'
+      filing: 'Identificando y archivando',
+      waiting: 'YouTube pidió una pausa: reintento en un momento'
     }[d.phase] || 'Trabajando'
   return `${phase}${d.name ? ' · ' + d.name : ''}${d.percent ? ' · ' + Math.round(d.percent) + '%' : ''}`
 })

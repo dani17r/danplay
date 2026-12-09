@@ -260,8 +260,34 @@ describe('the box: shape and hint', () => {
     const hint = document.getElementById(ta.attributes('aria-describedby'))
     expect(hint, 'la ayuda tiene que estar enlazada').toBeTruthy()
     expect(hint.textContent.replace(/\s+/g, ' ')).toContain(
-      'Enter envía · Shift+Enter nueva línea · admite markdown'
+      'Enter envía · Shift+Enter nueva línea · Ctrl+Z deshace · admite markdown'
     )
+  })
+
+  it('Ctrl+Z brings back what was deleted by mistake, and Ctrl+Shift+Z or Ctrl+Y redoes it', async () => {
+    const w = box()
+    const area = w.find('textarea')
+    const list = 'vigilia:\n1. Digno - Marcos Brunet\n2. Fiel - Majo y Dan'
+    await area.setValue(list)
+    await area.setValue('')
+    const undo = press(area.element, { key: 'z', ctrlKey: true })
+    await flushPromises()
+    expect(undo.defaultPrevented).toBe(true)
+    expect(w.props('modelValue')).toBe(list)
+    press(area.element, { key: 'Z', ctrlKey: true, shiftKey: true })
+    await flushPromises()
+    expect(w.props('modelValue')).toBe('')
+    press(area.element, { key: 'z', ctrlKey: true })
+    await flushPromises()
+    press(area.element, { key: 'y', ctrlKey: true })
+    await flushPromises()
+    expect(w.props('modelValue')).toBe('')
+    // con nada que deshacer, no envía ni rompe nada
+    press(area.element, { key: 'z', ctrlKey: true })
+    press(area.element, { key: 'z', ctrlKey: true })
+    await flushPromises()
+    expect(w.props('modelValue')).toBe('')
+    expect(w.emitted('send')).toBeUndefined()
   })
 
   it('the hint is hidden in windows under 520 px tall', () => {

@@ -44,6 +44,7 @@ pub mod waveform;
 pub mod web;
 pub mod youtube;
 pub mod ytdlp;
+pub mod ytsession;
 
 mod asf;
 mod patterns;
