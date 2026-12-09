@@ -363,6 +363,50 @@ fn a_tool_call_keeps_the_signature_gemini_sends_with_it() {
     );
 }
 
+/// Gemini manda las llamadas SIN `index`, cada una entera en su trozo y con
+/// su id. Dos en la misma respuesta eran una sola con los argumentos pegados
+/// (`{…}{…}`): la herramienta corría sin argumentos y el turno siguiente, al
+/// devolverlos así, era un 400. Cada id nuevo es una llamada aparte.
+#[test]
+fn calls_without_index_stay_apart() {
+    let _s = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let b = Bank::new("sinindice");
+    let sse = concat!(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"g1\",\"type\":\"function\",\"extra_content\":{\"google\":{\"thought_signature\":\"F1\"}},\"function\":{\"name\":\"find_songs\",\"arguments\":\"{\\\"items\\\":[\\\"a\\\"]}\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"g2\",\"type\":\"function\",\"extra_content\":{\"google\":{\"thought_signature\":\"F2\"}},\"function\":{\"name\":\"add_to_playlist\",\"arguments\":\"{\\\"ids\\\":[1],\\\"name\\\":\\\"vigilia\\\"}\"}}]}}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let answer = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+        sse.len()
+    );
+    let (base, _seen) = serve(vec![answer]);
+    b.save(
+        json!({"provider": "custom", "id": "custom-s", "base_url": base, "model": "m"}),
+        true,
+    );
+    let mut heard = |_: &str| {};
+    let r = b
+        .run(|ctx| {
+            complete(
+                ctx,
+                &chat("mete lo que falta"),
+                CallRequest {
+                    on_text: Some(&mut heard),
+                    ..CallRequest::default()
+                },
+            )
+        })
+        .expect("respuesta");
+    let calls = r.message["tool_calls"].as_array().expect("herramientas");
+    assert_eq!(calls.len(), 2, "dos llamadas, no una pegada: {calls:?}");
+    assert_eq!(calls[0]["function"]["name"], "find_songs");
+    assert_eq!(calls[0]["function"]["arguments"], "{\"items\":[\"a\"]}");
+    assert_eq!(calls[1]["function"]["name"], "add_to_playlist");
+    assert_eq!(calls[1]["function"]["arguments"], "{\"ids\":[1],\"name\":\"vigilia\"}");
+    assert_eq!(calls[1]["extra_content"], json!({"google": {"thought_signature": "F2"}}));
+}
+
 #[test]
 fn streamed_with_preamble_and_tool() {
     let _s = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);

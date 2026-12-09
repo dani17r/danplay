@@ -508,11 +508,21 @@ fn collect_stream(
             .into_iter()
             .flatten()
         {
-            let index = tc
-                .get("index")
-                .filter(|v| value::truthy(v))
-                .and_then(value::int_of)
-                .unwrap_or(0);
+            // Gemini no manda `index`: cada llamada llega entera en su trozo,
+            // con su id. Sin esto, dos llamadas en la misma respuesta se
+            // juntaban en una (los argumentos pegados, `{…}{…}`, que no se
+            // pueden leer: la herramienta corría sin ellos), y devueltas así
+            // el turno siguiente era un 400 «invalid argument». Sin `index`,
+            // un id distinto del de la ultima es una llamada nueva.
+            let new_id = tc.get("id").and_then(Value::as_str).filter(|v| !v.is_empty());
+            let index = match tc.get("index").and_then(value::int_of) {
+                Some(i) => i,
+                None => match calls.last_key_value() {
+                    Some((&last, (id, ..))) if new_id.is_some_and(|n| !id.is_empty() && n != id) => last + 1,
+                    Some((&last, _)) => last,
+                    None => 0,
+                },
+            };
             let slot = calls.entry(index).or_default();
             if let Some(id) = tc
                 .get("id")
