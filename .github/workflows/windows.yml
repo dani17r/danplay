@@ -53,6 +53,8 @@ env:
   # scripts/data.sh: de su .zip solo hace falta onnxruntime.dll y su licencia
   ORT_URL: https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-win-x64-1.31.0.zip
   ORT_SHA256: 3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195
+  # la misma, con la misma suma, en una versión de DanPlay: si la otra no responde
+  ORT_MIRROR: https://github.com/dani17r/danplay/releases/download/tools-onnxruntime/onnxruntime-win-x64-1.31.0.zip
 
 jobs:
   installer:
@@ -146,7 +148,11 @@ jobs:
         shell: pwsh
         run: |
           $data = Join-Path $PWD "desktop/src-tauri/data"
-          Invoke-WebRequest -Uri $env:ORT_URL -OutFile ort.zip
+          try { Invoke-WebRequest -Uri $env:ORT_URL -OutFile ort.zip }
+          catch {
+            Write-Host "no respondio Microsoft ($_): de la copia de DanPlay"
+            Invoke-WebRequest -Uri $env:ORT_MIRROR -OutFile ort.zip
+          }
           $real = (Get-FileHash ort.zip -Algorithm SHA256).Hash.ToLower()
           if ($real -ne $env:ORT_SHA256) { throw "ort.zip no es lo esperado: $real" }
           # del .zip, solo la biblioteca y su licencia: con sus simbolos son 450 MB
