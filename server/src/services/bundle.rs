@@ -123,10 +123,15 @@ pub(crate) fn export(
     }
     let tracks = info.get("tracks").map_or_default(value::list_of).len();
     let total = tracks + 1;
-    let done = std::sync::atomic::AtomicUsize::new(0);
+    // contar y avisar a la vez: con dos pistas que acaban juntas, el «7 de 7»
+    // podía llegar antes que el «6 de 7» y la barra volvía atrás al final
+    let done = std::sync::Mutex::new(0usize);
     let step = || {
-        let n = done.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        progress(n, total);
+        let mut n = done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *n += 1;
+        progress(*n, total);
     };
     let path = songs::text(&song, "path");
     let (grid, why) = grid(app, &path);
