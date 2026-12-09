@@ -18,6 +18,7 @@
         "minHeight": 90,
         "resizable": true,
         "theme": "Dark",
+        "visible": false,
         "label": "main"
       },
       {

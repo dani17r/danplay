@@ -213,6 +213,8 @@ fn main() {
             shape::set_window_on_top,
             ui_scale::ui_scale,
             ui_scale::set_ui_scale,
+            open::open_in_background,
+            open::set_open_in_background,
         ])
         .build(tauri::generate_context!());
     let app = match app {
@@ -306,6 +308,16 @@ fn setup(app: &tauri::App) {
     // lo recoge al montarse (`take_opened_bundles`).
     open::open_bundles(&handle, open::bundles_in(std::env::args_os().skip(1), None));
     let files = open::files_in(std::env::args_os().skip(1), None);
+    // La ventana principal nace escondida (tauri.conf.json) y se enseña aqui,
+    // salvo si se abrio con canciones y lo abierto suena sin ventana: entonces
+    // la decide `open::play` cuando ya sabe si hay bandeja.
+    open::load_background(&handle);
+    if files.is_empty() || !open::in_background() {
+        tray::show_main(&handle);
+    } else {
+        // macOS: sin ventana, tampoco un icono en el Dock que no abre nada
+        tray::dock(&handle, false);
+    }
     if files.is_empty() {
         // Sin canciones que abrir, se vuelve a donde se dejo: la misma lista
         // y la misma cancion, pero en silencio. Si se abrio CON una cancion

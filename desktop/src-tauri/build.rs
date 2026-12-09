@@ -62,6 +62,8 @@ const COMMANDS: &[&str] = &[
     "set_window_on_top",
     "ui_scale",
     "set_ui_scale",
+    "open_in_background",
+    "set_open_in_background",
 ];
 
 fn main() {
