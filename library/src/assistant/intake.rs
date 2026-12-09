@@ -2725,6 +2725,8 @@ static ADD_VERBS: Vocab = LazyLock::new(|| {
 static NO_DOWNLOAD_VERBS: Vocab =
     LazyLock::new(|| vocab("bajes baje bajen descargues descargue descarguen"));
 static DOWNLOAD_INFINITIVES: Vocab = LazyLock::new(|| vocab("bajar descargar"));
+static DOWNLOAD_VERBS: Vocab =
+    LazyLock::new(|| vocab("descarga descargar descargame baja bajar bajame"));
 static MAKE_VERBS: Vocab = LazyLock::new(|| {
     vocab(
         "crea crear cree arma armar arme haz hacer haga monta montar prepara preparar genera generar",
@@ -2765,10 +2767,19 @@ fn is_in(word: &str, pool: &HashSet<&'static str>) -> bool {
     pool.contains(verb_base(word, Some(pool)).as_str())
 }
 
+/// Si un «no» (o «nunca», «sin»…) de las tres palabras de antes apaga la de
+/// `i`. Una «o», «y» o «pero» en medio empieza otra orden: en «las que no
+/// son o agrégala» el «no» es de «son», no de «agrégala».
 fn neg(words: &[String], i: usize) -> bool {
-    words[i.saturating_sub(3)..i]
-        .iter()
-        .any(|w| NEGATORS.contains(w.as_str()))
+    for w in words[i.saturating_sub(3)..i].iter().rev() {
+        if matches!(w.as_str(), "o" | "u" | "y" | "e" | "pero") {
+            return false;
+        }
+        if NEGATORS.contains(w.as_str()) {
+            return true;
+        }
+    }
+    false
 }
 
 fn near(words: &[String], i: usize, pool: &HashSet<&'static str>, span: usize) -> bool {
@@ -2784,6 +2795,11 @@ fn rx(pattern: &str) -> regex::Regex {
 }
 
 fn check(words: &[String]) -> bool {
+    // «mira si están bien», «que estén bien», «¿están bien?»; no «las
+    // dudosas están bien», que da por buenas las dudosas
+    static RE3: LazyLock<regex::Regex> = LazyLock::new(|| {
+        rx(r"\bsi (?:\w+ ){0,2}estan bien\b|\besten bien\b|^(?:y )?(?:todas )?estan bien\b")
+    });
     static RE1: LazyLock<regex::Regex> =
         LazyLock::new(|| rx(r"\besta bien (?:la|el|mi|esta|este) (?:lista|repertorio|setlist)\b"));
     static RE2: LazyLock<regex::Regex> =
@@ -2796,7 +2812,16 @@ fn check(words: &[String]) -> bool {
         return true;
     }
     let text = words.join(" ");
-    text.contains("estan bien") || RE1.is_match(&text) || RE2.is_match(&text)
+    RE3.is_match(&text) || RE1.is_match(&text) || RE2.is_match(&text)
+}
+
+/// Si pide bajar algo («descárgalas», «bájala», «hay que descargar»): es
+/// una orden de hacer, no de solo mirar.
+fn downloads(words: &[String]) -> bool {
+    words.iter().enumerate().any(|(i, w)| {
+        let base = verb_base(w, Some(&DOWNLOAD_VERBS));
+        DOWNLOAD_VERBS.contains(base.as_str()) && !neg(words, i)
+    })
 }
 
 fn no_download(words: &[String]) -> bool {
@@ -2851,7 +2876,15 @@ fn replace(words: &[String]) -> bool {
         let base = verb_base(w, None);
         if matches!(
             base.as_str(),
-            "reemplaza" | "reemplazar" | "reemplace" | "sustituye" | "sustituir"
+            "reemplaza"
+                | "reemplazar"
+                | "reemplace"
+                | "remplaza"
+                | "remplazar"
+                | "remplace"
+                | "sustituye"
+                | "sustituir"
+                | "sustituya"
         ) {
             return true;
         }
@@ -3003,10 +3036,12 @@ pub fn read_intent(text: &str) -> Intent {
             .enumerate()
             .any(|(i, w)| is_in(w, &ADD_VERBS) && !neg(words, i))
     });
+    let replace = clauses.iter().any(|c| replace(c));
+    let acts = adds || replace || clauses.iter().any(|c| downloads(c));
     Intent {
-        check: clauses.iter().any(|c| check(c)) && !adds,
+        check: clauses.iter().any(|c| check(c)) && !acts,
         no_download: clauses.iter().any(|c| no_download(c)),
-        replace: clauses.iter().any(|c| replace(c)),
+        replace,
         create: clauses.iter().any(|c| create(c)),
         strict_version: clauses.iter().any(|c| strict(c)),
         adds,

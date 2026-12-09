@@ -1157,3 +1157,29 @@ fn the_subjunctive_also_asks_to_check() {
         assert!(read_intent(text).check, "{text}");
     }
 }
+
+/// «las dudosas están bien» da por buenas las dudosas, no pide comprobar; y
+/// una orden de bajar o reemplazar es de hacer, aunque diga «revisa».
+#[test]
+fn an_order_to_download_or_replace_is_not_a_check() {
+    let said = "las que faltan descargalas y remplazalas por las que no son o agregala si no la \
+                tenemos, la que dice dudasa estan bien.";
+    let i = read_intent(said);
+    assert!(!i.check, "{i:?}");
+    assert!(i.replace, "{i:?}");
+    assert!(i.adds, "{i:?}");
+    assert!(!i.no_download, "{i:?}");
+    for text in [
+        "ok pero descarga las que faltan entonces para sustituir",
+        "revisa la lista y bájame las que faltan",
+    ] {
+        assert!(!read_intent(text).check, "{text}");
+    }
+    for text in [
+        "mira si estan bien",
+        "¿están bien todas?",
+        "fíjate que estén bien las canciones",
+    ] {
+        assert!(read_intent(text).check, "{text}");
+    }
+}
