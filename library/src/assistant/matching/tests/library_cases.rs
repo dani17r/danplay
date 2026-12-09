@@ -462,9 +462,10 @@ fn whatsapp_decorations_do_not_get_in_the_way() {
 }
 
 #[test]
-fn a_wrong_artist_or_a_mention_does_not_hide_the_song() {
-    let (db, _) = base();
-    let without = db.m("Rey Infinito");
+fn another_artist_is_another_song_but_a_mention_does_not_decide() {
+    let (db, b) = base();
+    // el mismo título de OTRO artista es otra canción: falta (hay que bajar
+    // la de ese artista), y la que hay se enseña con su porqué
     for artist in [
         "Un Artista Cualquiera",
         "Trio Faro",
@@ -472,11 +473,16 @@ fn a_wrong_artist_or_a_mention_does_not_hide_the_song() {
         "Coro Aurora",
     ] {
         let r = db.ma("Rey Infinito", artist);
+        assert_eq!(r.status, "missing", "{artist}");
         assert_eq!(
-            (r.status, pick(&r)),
-            (without.status, pick(&without)),
-            "{artist}"
+            song_ids(&r).first(),
+            Some(&b.rey),
+            "{artist}: la que hay, como sugerencia"
         );
+        assert!(r.note.contains("otro artista"), "{artist}: {}", r.note);
+        // lo mismo escrito en la línea, «Título - Artista»
+        let line = db.m(&format!("Rey Infinito - {artist}"));
+        assert_eq!(line.status, "missing", "{artist} en la línea");
     }
     // la @mención no es el artista: aunque coincida con uno de la biblioteca, no decide
     let plain = db.m("Digno De Adorar");
@@ -1264,7 +1270,8 @@ fn the_video_title() {
         false,
     );
     assert!(r.status == "found" && pick(&r) == b.cena && r.other_version);
-    // el canal o el artista del vídeo pueden ser otros: solo suman
+    // el canal o el artista del vídeo pueden ser otros: solo suman (en un
+    // título de YouTube, lo de delante suele ser el canal, no quien canta)
     let r = video("", "Alguien Que No Es - Rey Infinito (Letra)", false);
     assert_eq!(pick(&r), b.rey);
     // si el título escrito no encuentra nada, se prueba con el del vídeo

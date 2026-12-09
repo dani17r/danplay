@@ -131,9 +131,11 @@ fn resolve_items_in_order_with_each_status() {
         &[],
         false,
     );
+    // «Digno De Adorar» de «Un Equivocado»: con el mismo título, otro
+    // artista es otra canción (falta, hay que bajar la suya)
     assert_eq!(
         statuses(&out),
-        ["found", "ambiguous", "probable", "missing", "found"]
+        ["found", "missing", "probable", "missing", "found"]
     );
     let ns: Vec<&Value> = out.iter().map(|r| &r.query["n"]).collect();
     assert_eq!(

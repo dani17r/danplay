@@ -17,6 +17,19 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.49.0',
+    date: '',
+    summary:
+      'El asistente entiende mejor tus listas: el artista cuenta y verifica lo que escribiste.',
+    items: [
+      'Con el mismo título, otro artista es otra canción: te propone bajar la del que escribiste.',
+      'Entiende artistas mal escritos, pegados, incompletos o en siglas (MSM, Generasión…).',
+      '«Verifica la lista» compara con todo lo que pegaste, aunque fuera en varias tandas.',
+      'Ya no se salta líneas largas ni falla con Gemini al pedir varias cosas a la vez.',
+      'Si YouTube frena las descargas, te lo explica en castellano.'
+    ]
+  },
+  {
     version: '1.48.0',
     date: '2026-12-09',
     summary: 'Las canciones que abres desde el explorador suenan sin abrir el reproductor.',

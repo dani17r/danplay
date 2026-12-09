@@ -325,6 +325,7 @@ fn the_data_contract() {
         SetlistParse {
             is_setlist: false,
             name_hint: String::new(),
+            header: String::new(),
             items: vec![],
             people: vec![],
             extras: vec![],
@@ -1126,4 +1127,33 @@ fn the_title_line_of_the_list_is_not_a_song() {
     assert!(sl.is_setlist, "{sl:?}");
     let titles: Vec<&str> = sl.items.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles, ["Baruch Hashem", "Cancion que no existe"], "{sl:?}");
+}
+
+/// La orden que presenta la lista da su nombre y no cuenta como «no es canción».
+#[test]
+fn an_order_that_names_the_list_is_its_header() {
+    let p = parse_setlist(
+        "hazme una lista llamada vigilia con estas canciones:\nHay libertad - Art Aguilera\n\nEl viene otra vez - Christine ft Alex Zurdo\nLa bondad De Dios - Church of the city",
+    );
+    assert!(p.is_setlist);
+    assert_eq!(p.name_hint, "vigilia");
+    assert!(p.extras.is_empty(), "{:?}", p.extras);
+    assert_eq!(
+        p.items.len(),
+        3,
+        "las de nueve palabras también son canciones"
+    );
+    assert!(read_intent("hazme una lista llamada vigilia con estas canciones:\nHay libertad - Art Aguilera\nRisen - Israel").create);
+}
+
+/// «necesito que verifiques…» (subjuntivo) también pide comprobar.
+#[test]
+fn the_subjunctive_also_asks_to_check() {
+    for text in [
+        "necesito que verifiques todas las canciones y sean el autor que sale en la lista",
+        "quiero que revises la lista",
+        "compruébala por favor",
+    ] {
+        assert!(read_intent(text).check, "{text}");
+    }
 }

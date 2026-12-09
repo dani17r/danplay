@@ -75,6 +75,9 @@ const B_ARTIST: f64 = 0.07; // el artista pedido está en la canción
 const B_VERSION: f64 = 0.04; // la versión pedida («en vivo», «play along») está en la canción
 const B_PAREN_ARTIST: f64 = 0.042; // lo que va entre paréntesis es el artista de la canción
 const B_HINT: f64 = 0.008; // menciones y notas que aparecen en la canción (nunca deciden)
+const B_WHO: f64 = 0.05; // es del artista pedido: gana a otra con el mismo título
+const T_GUEST: f64 = 0.89; // el artista pedido solo canta de invitado: como mucho, dudosa
+const T_OTHER: f64 = 0.59; // de otro artista: no es esa (se baja la del pedido)
 
 type Pool = LazyLock<HashSet<&'static str>>;
 
@@ -142,10 +145,101 @@ static NUM: LazyLock<regex::Regex> = LazyLock::new(|| {
 });
 
 fn toks(text: &str) -> Vec<String> {
-    tx::words(&names::search_form(text))
+    let mut out: Vec<String> = tx::words(&names::search_form(text))
         .into_iter()
         .map(str::to_owned)
-        .collect()
+        .collect();
+    // «Sal 22» es «Salmo 22»: la abreviatura de los salmos, en los dos lados
+    for i in 0..out.len().saturating_sub(1) {
+        if out[i] == "sal" && out[i + 1].chars().all(|c| c.is_ascii_digit()) {
+            "salmo".clone_into(&mut out[i]);
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------ los artistas
+
+/// Lo que separa a dos artistas dentro de un mismo crédito («A ft. B», «A y B»).
+static PEOPLE_SEP: Pool = LazyLock::new(|| tx::vocab("ft feat featuring con with x y and"));
+
+/// Los nombres de persona de un crédito: el crédito entero («Majo y Dan» es
+/// un dúo) y cada uno de los que lo forman («Felipe Santos ft. Marcos
+/// Brunet», «Israel & New Breed, Aaron Moses»).
+fn people_names(text: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut push = |v: Vec<String>| {
+        if !v.is_empty() && !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    push(toks(text));
+    for piece in text.split(['&', ',', '/', '+', ';', '|', '×']) {
+        let t = toks(piece);
+        push(t.clone());
+        let mut cur: Vec<String> = Vec::new();
+        for w in t {
+            if PEOPLE_SEP.contains(w.as_str()) {
+                push(std::mem::take(&mut cur));
+            } else {
+                cur.push(w);
+            }
+        }
+        push(cur);
+    }
+    out
+}
+
+/// Si dos nombres de persona son el mismo, contando con como los escribe la
+/// gente: una errata (Raiza/Raisa), pegado o separado (Generasión/Genera
+/// Sion), incompleto (Israel/Israel Houghton, Hillsong United/Hillsong) o en
+/// siglas (MSM/Miel San Marcos).
+fn same_person(a: &[String], b: &[String]) -> bool {
+    let content = |v: &[String]| -> Vec<String> {
+        let c: Vec<String> = v.iter().filter(|t| !stop(t)).map(|t| fold(t)).collect();
+        if c.is_empty() { fold_all(v) } else { c }
+    };
+    let (ca, cb) = (content(a), content(b));
+    if ca.is_empty() || cb.is_empty() {
+        return false;
+    }
+    let (ga, gb) = (fold_all(a).concat(), fold_all(b).concat());
+    if ga == gb || near(&ga, &gb) {
+        return true;
+    }
+    let has = |hay: &[String], t: &str| {
+        hay.iter()
+            .any(|h| h == t || (t.chars().count() >= 4 && near(h, t)))
+    };
+    // incompleto: todo lo de uno está en el otro (una sola palabra corta no basta)
+    let inside = |small: &[String], big: &[String]| {
+        small.iter().all(|t| has(big, t)) && (small.len() >= 2 || small[0].chars().count() >= 4)
+    };
+    if inside(&ca, &cb) || inside(&cb, &ca) {
+        return true;
+    }
+    // siglas: «MSM» son las iniciales de «Miel San Marcos»
+    let initials = |v: &[String]| -> String { v.iter().filter_map(|t| t.chars().next()).collect() };
+    let acronym = |short: &[String], long: &[String]| {
+        short.len() == 1
+            && (2..=5).contains(&short[0].chars().count())
+            && long.len() >= 2
+            && (initials(long) == short[0] || initials(&content(long)) == short[0])
+    };
+    acronym(&ca, &fold_all(b)) || acronym(&cb, &fold_all(a))
+}
+
+/// Lo que dice el artista pedido de una canción de la biblioteca.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Who {
+    /// es de ese artista
+    Same,
+    /// ese artista solo sale de invitado («Marcos Brunet feat. Lucas Conslie»)
+    Guest,
+    /// es de otro: con el mismo título, es otra canción que hay que bajar
+    Other,
+    /// no se sabe (la canción no dice de quién es, o no se pidió artista)
+    Unknown,
 }
 
 fn fold(token: &str) -> String {
@@ -428,6 +522,10 @@ pub struct Q {
     pub fts: Vec<String>,   // palabras para el prefiltro FTS5
     pub loose: Vec<String>, // prefijos de 3 letras, para erratas
     pub empty: bool,
+    /// los trozos de «Título - Artista» (sin artista aparte): cualquiera puede ser el artista
+    pub segs: Vec<String>,
+    /// quién se pidió: el artista aparte, o los trozos de la línea
+    pub who: Vec<String>,
 }
 
 /// «D Clario» es «DClario»: una letra suelta se pega a la palabra siguiente
@@ -466,6 +564,22 @@ pub fn parse_query(title: &str, artist: &str, hints: &[String]) -> Q {
     let (head, people) = cut_people(&raw);
     let head = strip_dup(&head);
     let prepped = prep(&head, true);
+    let segs: Vec<String> = if artist.trim().is_empty() {
+        split_seg(&prepped)
+            .into_iter()
+            .map(|x| x.trim().to_owned())
+            .filter(|x| !toks(x).is_empty())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let who = if !artist.trim().is_empty() {
+        vec![tx::head(artist, 200).to_owned()]
+    } else if segs.len() >= 2 {
+        segs.clone()
+    } else {
+        Vec::new()
+    };
     let (core_text, groups) = zones(&prepped);
     let mut core = take(toks(&core_text), MAX_TOKENS);
     let mut full = take(toks(&prepped), MAX_TOKENS);
@@ -503,6 +617,8 @@ pub fn parse_query(title: &str, artist: &str, hints: &[String]) -> Q {
         fcore: folded_core,
         ffull: folded_full,
         fold_pass,
+        segs,
+        who,
         ..Q::default()
     };
     // palabras para el prefiltro: las del índice FTS5 parten por el apóstrofo
@@ -585,6 +701,8 @@ struct Forms {
     names: Vec<Name>,
     fctx: HashSet<String>, // todas sus palabras (ñ como n): lo que «explica» lo pedido
     art: HashSet<String>,  // las del artista, el invitado y la carpeta
+    people: Vec<Vec<String>>, // los nombres de quien la canta (etiqueta, archivo, carpeta)
+    guests: Vec<Vec<String>>, // los de los invitados («feat.», «con»)
     ver: HashSet<String>,  // las de lo que va entre paréntesis y las de versión sueltas
     ver_key: (String, Vec<String>), // misma clave = misma versión (copias « - r»)
 }
@@ -763,6 +881,37 @@ fn build_forms(
             art.insert(fold(&format!("{}{}", w[0], w[1])));
         }
     }
+    let mut people: Vec<Vec<String>> = Vec::new();
+    for src in [artist, file_artist.as_str()] {
+        for nm in people_names(src) {
+            if !people.contains(&nm) {
+                people.push(nm);
+            }
+        }
+    }
+    if let Some(first) = parts_f.first()
+        && !people.contains(first)
+    {
+        people.push(first.clone());
+    }
+    // los invitados: el campo `feat` y los créditos entre paréntesis del
+    // título y del archivo («(con Felipe S. Santos)», «(feat. Lucas Conslie)»)
+    let mut guests: Vec<Vec<String>> = people_names(feat);
+    for text in [title, stem.as_str()] {
+        for g in zones(&prep(text, false)).1 {
+            let raw = g.trim();
+            let first = toks(raw).into_iter().next().unwrap_or_default();
+            if CREDIT.contains(first.as_str()) {
+                let rest = raw.split_once(char::is_whitespace).map_or("", |(_, r)| r);
+                for nm in people_names(rest) {
+                    if !guests.contains(&nm) {
+                        guests.push(nm);
+                    }
+                }
+            }
+        }
+    }
+    guests.retain(|g| !people.contains(g));
     let first_artist = {
         let f = toks(&file_artist).concat();
         if f.is_empty() {
@@ -775,6 +924,8 @@ fn build_forms(
         names: all_names,
         fctx: ctx.iter().map(|t| fold(t)).collect(),
         art,
+        people,
+        guests,
         ver: ver.iter().map(|t| fold(t)).collect(),
         ver_key: (fold(&first_artist), fold_all(&full_for_key)),
     }
@@ -1439,7 +1590,12 @@ fn score(q: &Q, e: &Entry) -> Option<(f64, &'static str)> {
         for nm in &forms.names {
             if matches!(nm.kind, "core" | "full") {
                 let (s3, _) = eval(&q.artist, &nm.toks, &forms.fctx, true);
-                if s3 >= 0.95 && best < 0.97 + B_ARTIST {
+                let inside = q
+                    .artist
+                    .iter()
+                    .filter(|t| !stop(t))
+                    .all(|t| nm.toks.contains(t));
+                if (s3 >= 0.95 || inside) && best < 0.97 + B_ARTIST {
                     best = 0.97 + B_ARTIST;
                     why = "titulo exacto";
                 }
@@ -1765,8 +1921,84 @@ fn light_candidates(ranked: &[Scored], limit: usize, floor: f64) -> Vec<Candidat
         .collect()
 }
 
+/// Qué dice el artista pedido de esta canción (ver `Who`).
+fn who_says(q: &Q, e: &Entry) -> Who {
+    let f = &e.forms;
+    if q.who.is_empty() || (f.people.is_empty() && f.guests.is_empty()) {
+        return Who::Unknown;
+    }
+    // con el artista aparte se sabe qué es; con «A - B», un trozo que casa con
+    // el título es el título, no el artista
+    let apart = q.segs.len() < 2;
+    let mut verdict = Who::Unknown;
+    for a in &q.who {
+        let at = toks(a);
+        if at.is_empty() || at.iter().all(|t| stop(t) || free_q(t)) {
+            continue;
+        }
+        if !apart
+            && f.names
+                .iter()
+                .any(|nm| eval(&at, &nm.toks, &f.fctx, false).0 >= 0.8)
+        {
+            continue;
+        }
+        let asked = people_names(a);
+        if asked
+            .iter()
+            .any(|r| f.people.iter().any(|p| same_person(r, p)))
+        {
+            return Who::Same;
+        }
+        // etiquetas cruzadas: el artista pedido es el «título» de la canción
+        // (sin paréntesis: un «(feat. X)» del título no la hace de X)
+        if f.names
+            .iter()
+            .any(|nm| nm.kind == "core" && asked.iter().any(|r| same_person(r, &nm.toks)))
+        {
+            return Who::Same;
+        }
+        if asked
+            .iter()
+            .any(|r| f.guests.iter().any(|g| same_person(r, g)))
+        {
+            verdict = Who::Guest;
+        } else if verdict == Who::Unknown {
+            verdict = Who::Other;
+        }
+    }
+    verdict
+}
+
+/// La puntuación con lo que dice el artista: el suyo gana, el de un invitado
+/// se queda en duda y el de otro no es esa canción.
+fn weigh_artist(q: &Q, e: &Entry, (s, why): (f64, &'static str)) -> (f64, &'static str) {
+    match who_says(q, e) {
+        Who::Same => (s + B_WHO, why),
+        Who::Guest if s > T_GUEST => (T_GUEST, "invitado"),
+        Who::Other if s > T_OTHER => (T_OTHER, "otro artista"),
+        _ => (s, why),
+    }
+}
+
+/// La mejor puntuación de una canción para lo pedido, leyendo «A - B» como
+/// «Título - Artista» y como «Artista - Título» además de entero.
+fn score_all(q: &Q, variants: &[Q], e: &Entry) -> Option<(f64, &'static str)> {
+    let mut best = score(q, e);
+    for v in variants {
+        if let Some(x) = score(v, e)
+            && best.is_none_or(|b| x.0 > b.0)
+        {
+            best = Some(x);
+        }
+    }
+    best.map(|b| weigh_artist(q, e, b))
+}
+
 fn note_of(why: &str) -> &'static str {
     match why {
+        "invitado" => "el artista que pediste solo sale de invitado",
+        "otro artista" => "es de otro artista",
         "frase en titulo" => "solo coincide una parte del título",
         "palabras" => "las mismas palabras, en otro orden o con otras de más",
         "difuso" => "se parece, pero hay una letra distinta",
@@ -1786,12 +2018,20 @@ struct Decision {
 fn decide(ranked: &[Scored], limit: usize) -> Decision {
     if ranked.first().is_none_or(|r| r.0 < T_MISSING) {
         // lo más parecido, por si sirve de «¿quisiste decir…?»: solo si se parece de verdad
+        let note = match ranked.first() {
+            Some((_, "otro artista", e)) => format!(
+                "tienes «{} - {}», pero es de otro artista",
+                field(&e.song, "artist"),
+                field(&e.song, "title")
+            ),
+            _ => String::new(),
+        };
         return Decision {
             status: "missing",
             song: None,
             cands: light_candidates(ranked, limit.min(3), 0.5),
             via: "",
-            note: String::new(),
+            note,
         };
     }
     let (top_score, top_why, top) = &ranked[0];
@@ -1839,9 +2079,17 @@ impl Index {
     ) -> rusqlite::Result<Decision> {
         let mut scored: Vec<Scored> = Vec::new();
         let mut seen_ids: HashSet<i64> = HashSet::new();
+        let variants: Vec<Q> = if q.segs.len() == 2 {
+            vec![
+                parse_query(&q.segs[0], &q.segs[1], &[]),
+                parse_query(&q.segs[1], &q.segs[0], &[]),
+            ]
+        } else {
+            Vec::new()
+        };
         for e in self.candidates(base, q)? {
             seen_ids.insert(e.sid);
-            if let Some((s, w)) = score(q, &e) {
+            if let Some((s, w)) = score_all(q, &variants, &e) {
                 scored.push((s, w, e));
             }
         }
@@ -1850,7 +2098,7 @@ impl Index {
             // nada convence: puede ser una errata, que el prefiltro exacto no ve
             for e in self.prefilter(base, q, true)? {
                 if !seen_ids.contains(&e.sid)
-                    && let Some((s, w)) = score(q, &e)
+                    && let Some((s, w)) = score_all(q, &variants, &e)
                 {
                     scored.push((s, w, e));
                 }
@@ -1943,7 +2191,12 @@ impl Index {
             } else {
                 artist.to_owned()
             };
-            let qv = parse_query(&vtitle, &vartist, hints);
+            let mut qv = parse_query(&vtitle, &vartist, hints);
+            // el «artista» de un título de YouTube suele ser el canal que lo
+            // subió, no quien la canta: ahí solo suma, nunca descarta
+            if artist.is_empty() {
+                qv.who.clear();
+            }
             if !qv.empty {
                 let again = self.run(&base, &qv, prefer, limit)?;
                 if again.status != "missing" || result.is_none() {

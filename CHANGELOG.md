@@ -3,6 +3,41 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.49.0 — sin publicar
+
+Lo que cambió después de la 1.48.0: el asistente entiende mejor las listas que
+le pegas, a partir de la conversación de la vigilia.
+
+### Nuevo
+
+- **El artista decide si es la misma canción.** Con el mismo título, la de
+  otro artista es otra canción: falta, y te propone bajar la del artista que
+  escribiste (te dice cuál tienes). Si el artista que pediste solo sale de
+  invitado, queda en duda. Los nombres se entienden como los escribe la
+  gente: con una errata (Raiza/Raisa), pegados o separados (Generasión/Genera
+  Sion), incompletos (Israel/Israel Houghton), en siglas (MSM/Miel San
+  Marcos) y con «ft.», «&» o comas. «Sal 22» es «Salmo 22».
+- **«Verifica la lista» la comprueba la app,** contra todo lo que escribiste
+  en las distintas tandas («hazme una lista llamada vigilia…» y luego «agrega
+  estas:»). Antes la comparaba solo con la última tanda y decía que sobraban
+  las demás, o el modelo se inventaba el resultado.
+
+### Arreglado
+
+- **Líneas que no se tomaban por canción.** «El viene otra vez - Christine ft
+  Alex Zurdo» o «La bondad De Dios - Church of the city» se quedaban fuera
+  por largas. Y la propia petición («hazme una lista llamada vigilia…») ya no
+  sale como «no tomé por canción»: da el nombre de la lista.
+- **El error 400 de Gemini al pedir varias cosas a la vez.** Dos llamadas a
+  herramientas en la misma respuesta se juntaban en una rota; Gemini la
+  rechazaba («invalid argument») y el chat se quedaba sin contestar.
+- **El nombre de lo que se baja de una lista** sale de lo que escribiste si el
+  vídeo es ese: «Hillsong - United (Tomalo (de))» o «Felipe S. Santos -
+  Marcos Brunet» ya no.
+- **Cuando YouTube corta las descargas** («confirma que no eres un robot»), el
+  chat lo explica en castellano y con qué hacer, en vez del mensaje en inglés
+  (o de un «no se pudo leer el video» que no decía nada).
+
 ## 1.48.0 — 2026-12-09
 
 Lo que cambió después de la 1.47.3.

@@ -1802,6 +1802,30 @@ function rememberFollowing() {
 }
 
 /** Una fila del resultado, legible: con lo que quedó archivada. @param {any} r */
+/**
+ * Por qué falló una descarga, dicho para la persona. Lo de YouTube llega en
+ * inglés y con detalles técnicos («Sign in to confirm you’re not a bot…»);
+ * los fallos que se conocen se cuentan con qué hacer.
+ * @param {string} [reason]
+ */
+export function failureText(reason) {
+  const r = String(reason || '')
+  if (/not a bot|sign in to confirm/i.test(r)) {
+    return 'YouTube pidió confirmar que no eres un robot (pasa tras varias descargas seguidas): espera unos minutos y vuelve a pedírmela'
+  }
+  if (/http error 429|too many requests|rate limit/i.test(r)) {
+    return 'YouTube está frenando las descargas un rato: espera unos minutos y vuelve a pedírmela'
+  }
+  if (
+    /name resolution|timed out|connection refused|failed to establish|network is unreachable/i.test(
+      r
+    )
+  ) {
+    return 'no hay conexión con YouTube'
+  }
+  return r || 'sin motivo conocido'
+}
+
 function describe(r) {
   const name = r.song || r.title || r.source || r.requested || 'un tema'
   const who = r.artist ? `${r.artist} - ` : ''
@@ -1877,7 +1901,7 @@ async function reportDownload(e, asked = {}) {
   }
   if (failed.length) {
     lines.push('', '**No se pudo:**')
-    for (const r of failed) lines.push(`- ${describe(r)}: ${r.reason || 'sin motivo conocido'}`)
+    for (const r of failed) lines.push(`- ${describe(r)}: ${failureText(r.reason)}`)
   }
   if (!results.length && e.phase !== 'canceled') {
     lines.push('No se ha bajado nada.' + (e.error ? ` ${e.error}` : ''))
@@ -1996,7 +2020,7 @@ async function reportIntoList(e, after, asked) {
   if (failed.length) {
     const list = failed.map(
       (/** @type {any} */ f) =>
-        `${datum(f.label || f.item, 80)} (${datum(f.reason || 'sin motivo conocido', 120)})`
+        `${datum(f.label || f.item, 80)} (${datum(failureText(f.reason), 160)})`
     )
     lines.push(`No se pudo: ${joinNames(list)}.`)
   }

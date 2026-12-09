@@ -64,9 +64,10 @@ const FILLER: [&str; 24] = [
 /// Las palabras con las que se pide algo: «agrégame esto a la lista…»,
 /// «verifica…». Esa línea es lo que la persona dice, no una sección de la
 /// lista.
-const ASK_STEMS: [&str; 17] = [
+const ASK_STEMS: [&str; 26] = [
     "agreg", "anad", "añad", "mete", "met", "pon", "verific", "comprueb", "revis", "crea", "arma",
-    "descarg", "baj", "dej", "orden", "quit", "pasa",
+    "descarg", "baj", "dej", "orden", "quit", "pasa", "haz", "hag", "prepar", "reemplaz",
+    "remplaz", "cambi", "actualiz", "sustitu", "necesit",
 ];
 
 /// Por qué no hay tarjeta de permiso para lo que falta: la clave, para el
@@ -972,6 +973,9 @@ where
             format!("¿ya la tienes? Se parece a «{}»", song_name(song)?)
         } else if status == "other_version" && crate::value::truthy(song) {
             format!("otra versión: ya tienes «{}»", song_name(song)?)
+        } else if status == "missing" {
+            // «tienes «Abels Worship - Amor Sin Condicion», pero es de otro artista»
+            get(r, "note").as_str().unwrap_or("").to_owned()
         } else {
             String::new()
         };

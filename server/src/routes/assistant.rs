@@ -584,6 +584,23 @@ fn downloading_text(n: usize) -> String {
     }
 }
 
+/// Lo que escribió la persona para cada cosa que se baja de una lista: de
+/// los huecos del «después» (`{item, label}`), por el enlace o la búsqueda.
+fn labels_of(after: Option<&Dict>) -> std::collections::HashMap<String, String> {
+    after
+        .and_then(|a| a.get("slots"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let item = s.get("item").and_then(Value::as_str)?.trim();
+            let label = s.get("label").and_then(Value::as_str)?.trim();
+            (!item.is_empty() && !label.is_empty() && item != label)
+                .then(|| (item.to_owned(), label.to_owned()))
+        })
+        .collect()
+}
+
 /// Atiende una propuesta registrada por su id. La descarga primero se queda
 /// el turno y SOLO después gasta la propuesta: si hay otra en marcha, 409 y
 /// la propuesta sigue viva; si la propuesta ya no vale, se suelta el turno y
@@ -641,13 +658,9 @@ fn confirm_registered(
         });
         finish
     });
-    youtube::start_many(
-        app,
-        items.clone(),
-        tools::wanted_of(&entry.args),
-        token,
-        on_done,
-    );
+    let mut wanted = tools::wanted_of(&entry.args);
+    wanted.labels = labels_of(after.as_ref());
+    youtube::start_many(app, items.clone(), wanted, token, on_done);
     let n = items.len();
     let mut text = downloading_text(n);
     let target = after.as_ref().and_then(|a| a.get("playlist")).cloned();

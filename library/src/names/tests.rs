@@ -831,3 +831,43 @@ fn detecting_the_artist_of_many_files_costs_this_much() {
         "reconocer al artista de 1000 nombres: compilando su expresión cada vez {compiling:?}, recordándola {remembered:?}"
     );
 }
+
+/// Lo que escribió la persona en su lista corrige lo que se lee del vídeo
+/// (los dos nombres feos de la vigilia).
+#[test]
+fn the_line_of_the_list_steers_the_name() {
+    let r = steer(
+        video("Hillsong UNITED - Tómalo (Video de Letras)", "Daniel", &[]),
+        "Tómalo - Hillsong",
+        "Hillsong UNITED - Tómalo (Video de Letras)",
+    );
+    assert_eq!(r.title, "Tómalo");
+    assert!(
+        r.artist.to_lowercase().starts_with("hillsong"),
+        "{}",
+        r.artist
+    );
+    let r = steer(
+        video("Felipe S .Santos y Marcos Brunet", "Felipe S. Santos", &[]),
+        "Es Él - Felipe Santos ft. Marcos Brunet",
+        "Felipe S .Santos y Marcos Brunet",
+    );
+    assert_eq!(r.title, "Es Él");
+    assert_eq!(r.artist, "Felipe Santos");
+    assert_eq!(r.feat, "Marcos Brunet");
+    // un vídeo que no se parece a lo pedido se queda con lo suyo
+    let other = video("Banda Horizonte - Cena Del Señor", "", &[]);
+    let r = steer(
+        other.clone(),
+        "Tómalo - Hillsong",
+        "Banda Horizonte - Cena Del Señor",
+    );
+    assert_eq!(r, other);
+    // y sin «Título - Artista» no hay nada que corregir
+    let r = steer(
+        other.clone(),
+        "Amoroso BJ Putnam",
+        "Banda Horizonte - Cena Del Señor",
+    );
+    assert_eq!(r, other);
+}

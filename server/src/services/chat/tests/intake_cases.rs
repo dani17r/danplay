@@ -91,3 +91,31 @@ fn last_setlist_only_looks_at_the_window() {
     );
     assert!(last_setlist(&m).is_none());
 }
+
+/// «Hazme una lista llamada vigilia con estas:» y después «agrega estas:» son
+/// una lista en dos tandas: al comprobarla se mira entera (antes, solo la
+/// última, y la primera salía como «sobran»). Otra lista con otro nombre es
+/// otro repertorio y no se mezcla.
+#[test]
+fn the_batches_of_one_list_are_read_together() {
+    let m = messages(json!([
+        {"role": "me", "text": "hazme una lista llamada domingo con estas:\nUno - Ana\nDos - Ana\nTres - Ana"},
+        {"role": "ai", "text": "Hecho."},
+        {"role": "me", "text": "hazme una lista llamada vigilia con estas canciones:\nHay libertad - Art Aguilera\nComo David - Montesanto\nRisen - Israel"},
+        {"role": "ai", "text": "Creé la lista «vigilia»."},
+        {"role": "me", "text": "exelente ahora agrega estas:\nDigno - Marcos Brunet\nFiel - Majo y Dan\nInagotable - Living"},
+        {"role": "ai", "text": "Añadí a «vigilia»…"},
+        {"role": "me", "text": "verifica que todas sean las que te pasé"},
+    ]));
+    let s = last_setlist(&m).expect("hay lista");
+    assert_eq!(s.name_hint.to_lowercase(), "vigilia");
+    let titles: Vec<&str> = s.items.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles.len(), 6, "{titles:?}");
+    assert!(titles[0].starts_with("Hay libertad") && titles[5].starts_with("Inagotable"));
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Uno")),
+        "la del domingo no entra"
+    );
+    let ns: Vec<usize> = s.items.iter().map(|i| i.n).collect();
+    assert_eq!(ns, [1, 2, 3, 4, 5, 6]);
+}

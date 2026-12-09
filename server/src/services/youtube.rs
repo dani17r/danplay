@@ -587,7 +587,18 @@ pub fn download_one(
     }
     let data = match single(data) {
         Ok(d) => d,
-        Err(why) => return Ok(failure(why)),
+        // con `--ignore-errors` un vídeo que no se pudo bajar llega como un
+        // JSON vacío: lo que importa es lo que dijo yt-dlp (el «no eres un
+        // robot» de YouTube se perdía tras un «no se pudo leer el video»)
+        Err(why) => {
+            let said = ran.seen.reason();
+            let why = if said.trim().is_empty() {
+                why.to_owned()
+            } else {
+                said
+            };
+            return Ok(failure(text::head(&why, 200)));
+        }
     };
     let mp3 = std::fs::read_dir(tmp.path()).ok().and_then(|entries| {
         entries
@@ -634,6 +645,9 @@ pub struct Wanted {
     pub force: bool,
     /// Quién la pidió, para el historial: «manual» o «assistant».
     pub source: String,
+    /// Lo que escribió la persona para cada cosa que se baja (el enlace o la
+    /// búsqueda → «Tómalo - Hillsong»): corrige el nombre leído del vídeo.
+    pub labels: std::collections::HashMap<String, String>,
 }
 
 impl Default for Wanted {
@@ -644,6 +658,7 @@ impl Default for Wanted {
             results: 5,
             force: false,
             source: "manual".into(),
+            labels: std::collections::HashMap::new(),
         }
     }
 }
@@ -838,7 +853,8 @@ fn download_unlocked(
                 ("name", title.clone()),
                 ("percent", json!(100)),
             ]));
-            file_it(app, &mut importer, &mut vocab, &mut r, t)?;
+            let label = w.labels.get(inbox).map_or("", String::as_str);
+            file_it(app, &mut importer, &mut vocab, &mut r, t, label)?;
         }
         // se limpia DESPUÉS de archivar
         drop(stage);
@@ -888,6 +904,7 @@ fn file_it(
     vocab: &mut library::ingest::Vocab,
     r: &mut Map<String, Value>,
     t: &Map<String, Value>,
+    label: &str,
 ) -> Result<(), String> {
     let video_title = text_of(Some(either(get_value(r, "title"), get_value(t, "title"))));
     let channel = text_of(Some(either(
@@ -901,6 +918,12 @@ fn file_it(
         &text_of(t.get("artist")),
         &text_of(t.get("track")),
     );
+    // lo que la persona escribió en su lista manda si el vídeo es ese
+    let found = if label.is_empty() {
+        found
+    } else {
+        library::names::steer(found, label, &video_title)
+    };
     let mut known = library::ingest::Identity::song(
         &found.artist,
         &found.title,

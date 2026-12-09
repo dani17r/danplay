@@ -606,3 +606,20 @@ describe('the title of a conversation', () => {
     expect(titleFrom('   ')).toBe('Conversación')
   })
 })
+
+describe('failureText', () => {
+  it('cuenta en castellano los fallos de YouTube que se conocen', async () => {
+    const { failureText } = await import('../src/composables/useChat.js')
+    expect(
+      failureText(
+        '[youtube] Xn_K7Fy-jFM: Sign in to confirm you’re not a bot. Use --cookies-from-browser'
+      )
+    ).toMatch(/no eres un robot/)
+    expect(failureText('HTTP Error 429: Too Many Requests')).toMatch(/frenando/)
+    expect(failureText('<urlopen error [Errno -3] Temporary failure in name resolution>')).toBe(
+      'no hay conexión con YouTube'
+    )
+    expect(failureText('Video unavailable')).toBe('Video unavailable')
+    expect(failureText('')).toBe('sin motivo conocido')
+  })
+})
