@@ -3,6 +3,22 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.48.0 — 2026-12-09
+
+Lo que cambió después de la 1.47.3.
+
+### Nuevo
+
+- **Las canciones que abres desde el explorador suenan sin abrir el
+  reproductor.** Antes, cada doble clic (o «Abrir con DanPlay») ponía la
+  ventana entera delante; ahora la canción suena, con las de su carpeta en
+  cola, y la controlas desde el icono de la bandeja, la ventanita o los
+  botones de música del sistema. Vale también con DanPlay cerrado: arranca
+  sin ventana. Viene encendido; se apaga en Ajustes › «Abrir canciones con
+  DanPlay» › «Sonar sin abrir el reproductor». La ventana sale igual si abres
+  la pista de una secuencia (para ofrecer abrirla entera) o si tu escritorio
+  no tiene bandeja (si no, no habría forma de volver a la app).
+
 ## 1.47.3 — 2026-12-09
 
 Lo que cambió después de la 1.47.2.

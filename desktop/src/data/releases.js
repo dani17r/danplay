@@ -17,10 +17,21 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.48.0',
+    date: '2026-12-09',
+    summary: 'Las canciones que abres desde el explorador suenan sin abrir el reproductor.',
+    items: [
+      'Doble clic en una canción: suena con las de su carpeta, sin que salga la ventana.',
+      'Se controla desde la bandeja o los botones de música; se apaga en Ajustes.'
+    ]
+  },
+  {
     version: '1.47.3',
     date: '2026-12-09',
     summary: 'Vuelven los instaladores de Linux, Windows y macOS.',
-    items: ['Los paquetes de escritorio se pueden hacer aunque falle la descarga de una biblioteca de Microsoft.']
+    items: [
+      'Los paquetes de escritorio se pueden hacer aunque falle la descarga de una biblioteca de Microsoft.'
+    ]
   },
   {
     version: '1.47.2',
