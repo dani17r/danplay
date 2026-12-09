@@ -432,13 +432,12 @@ pub fn wanted_of(args: &Dict) -> youtube::Wanted {
         labels: args
             .get("labels")
             .and_then(Value::as_object)
-            .map(|m| {
+            .map_or_default(|m| {
                 m.iter()
                     .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.trim().to_owned())))
                     .filter(|(k, v)| !k.is_empty() && !v.is_empty())
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
     }
 }
 

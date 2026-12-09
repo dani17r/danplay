@@ -424,6 +424,17 @@ impl Row {
         }
     }
 
+    /// Lo que escribió quien la pidió, si es una búsqueda y dice algo más
+    /// que la búsqueda misma: con eso se nombra el archivo.
+    fn said_for(&self, target: &str) -> Option<String> {
+        let said = if self.label.is_empty() {
+            &self.item
+        } else {
+            &self.label
+        };
+        (self.kind == "texto" && said.trim() != target).then(|| datum(said, 120))
+    }
+
     fn query(&self) -> String {
         datum(
             if self.label.is_empty() {
@@ -695,9 +706,8 @@ impl Card {
             if !wanted.iter().any(|w| w == target) {
                 wanted.push(target.to_owned());
             }
-            let said = if r.label.is_empty() { &r.item } else { &r.label };
-            if r.kind == "texto" && said.trim() != target {
-                labels.insert(target.to_owned(), datum(said, 120).into());
+            if let Some(said) = r.said_for(target) {
+                labels.insert(target.to_owned(), said.into());
             }
         }
         if wanted.is_empty() {
