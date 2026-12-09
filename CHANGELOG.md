@@ -3,7 +3,17 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## 1.49.0 — sin publicar
+## 1.49.1 — 2026-12-09
+
+Lo que cambió después de la 1.49.0.
+
+### Arreglado
+
+- **La barra al preparar una canción para el celular ya no vuelve atrás** al
+  final: con dos pistas que terminaban a la vez, el último aviso podía llegar
+  antes que el penúltimo.
+
+## 1.49.0 — 2026-12-09
 
 Lo que cambió después de la 1.48.0: el asistente entiende mejor las listas que
 le pegas, a partir de la conversación de la vigilia.

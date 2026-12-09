@@ -17,8 +17,16 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.49.1',
+    date: '2026-12-09',
+    summary: 'La barra al preparar una canción para el celular ya no vuelve atrás.',
+    items: [
+      'Al preparar una canción con sus pistas para el celular, la barra de avance llega al final sin saltos atrás.'
+    ]
+  },
+  {
     version: '1.49.0',
-    date: '',
+    date: '2026-12-09',
     summary:
       'El asistente entiende mejor tus listas: el artista cuenta y verifica lo que escribiste.',
     items: [
