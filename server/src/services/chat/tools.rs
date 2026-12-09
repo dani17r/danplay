@@ -427,7 +427,18 @@ pub fn wanted_of(args: &Dict) -> youtube::Wanted {
         results: 1,
         force: args.get("force").is_some_and(value::truthy),
         source: "assistant".into(),
-        labels: std::collections::HashMap::new(),
+        // lo que escribió la persona para cada búsqueda (`plan::Card::select`):
+        // el nombre sale de ahí, no del título del vídeo
+        labels: args
+            .get("labels")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.trim().to_owned())))
+                    .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

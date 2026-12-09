@@ -7,10 +7,18 @@
  * en la lista, otra versión, dudosa o falta, con las alternativas que hay.
  * Sus botones arreglan la lista SIN pasar por el modelo («Dejar solo estas»,
  * «Ordenar como mi lista», «Deshacer»); cada uno deja un mensaje que lo
- * cuenta (useChat.fixList). Larga, se pliega.
+ * cuenta (useChat.fixList). En cada fila dudosa, «Es esta» la da por buena;
+ * las que faltan (y las dudosas que se marquen) se bajan con «Bajar de
+ * YouTube», que pone la tarjeta de descarga de siempre. Larga, se pliega.
  */
 import { ref, computed, watch, onMounted, onUnmounted, useTemplateRef, useId } from 'vue'
-import { useChat, CLICK_GUARD_MS } from '../composables/useChat.js'
+import {
+  useChat,
+  CLICK_GUARD_MS,
+  acceptable,
+  downloadable,
+  picked
+} from '../composables/useChat.js'
 import Icon from './Icon.vue'
 
 const props = defineProps({
@@ -43,6 +51,7 @@ const songName = (x) => (x?.artist ? `${x.artist} - ${x.title}` : x?.title || ''
 function mark(r) {
   const listed = r.in_list
   if (r.downloaded && listed) return { icon: 'check', label: 'bajada, en la lista', tone: 'ok' }
+  if (r.accepted) return { icon: 'check', label: 'la diste por buena', tone: 'ok' }
   if (r.status === 'found') {
     return listed
       ? { icon: 'check', label: 'en la lista', tone: 'ok' }
@@ -82,6 +91,16 @@ const head = computed(() => {
 const actions = computed(() => chat.sheetActions(props.msg))
 const busy = computed(() => chat.sheetBusy.has(props.msg))
 
+// las filas se arreglan aquí solo si la tabla es de una lista de verdad
+const fixable = computed(() => !!s.value.playlist?.id)
+/** cuántas van marcadas para bajar, y si hay alguna que se pueda */
+const toDownload = computed(() => s.value.rows.filter(picked).length)
+const canDownload = computed(() => fixable.value && s.value.rows.some(downloadable))
+/** Marca o desmarca una fila para bajarla. @param {any} r @param {boolean} on */
+function pick(r, on) {
+  r.pick = on
+}
+
 // ---------------------------------------------- clics con la tabla quieta
 const root = useTemplateRef('root')
 const still = ref(Date.now())
@@ -96,6 +115,7 @@ watch(
     () => actions.value.keep,
     () => actions.value.order,
     () => actions.value.undo,
+    canDownload,
     open,
     () => chat.messages.value.length,
     () => chat.thinking.value,
@@ -154,6 +174,37 @@ onUnmounted(() => {
           >
           <span v-if="r.note" class="cs-note">{{ r.note }}</span>
         </span>
+        <span v-if="fixable && (acceptable(r) || downloadable(r))" class="cs-do">
+          <button
+            v-if="acceptable(r)"
+            type="button"
+            class="btn mini"
+            :disabled="busy"
+            :title="`Es la que querías: ponerla en «${name}»`"
+            @click="steady(() => chat.acceptRow(msg, r))"
+          >
+            <Icon n="check" :t="12" /> Es esta
+          </button>
+          <button
+            v-if="downloadable(r)"
+            type="button"
+            class="cs-pick"
+            role="checkbox"
+            :aria-checked="picked(r) ? 'true' : 'false'"
+            :disabled="busy"
+            :title="
+              r.status === 'missing'
+                ? 'Bajarla de YouTube'
+                : 'No es esta: bajar de YouTube la que pediste'
+            "
+            @click="pick(r, !picked(r))"
+          >
+            <span class="pick-box" :class="{ on: picked(r) }" aria-hidden="true">
+              <Icon v-if="picked(r)" n="check" :t="10" :weight="2.4" />
+            </span>
+            bajar
+          </button>
+        </span>
       </li>
     </ol>
     <button
@@ -179,7 +230,17 @@ onUnmounted(() => {
     </p>
     <p v-if="s.truncated" class="cs-extra">Leí las primeras {{ s.rows.length }}.</p>
 
-    <div v-if="actions.keep || actions.order || actions.undo" class="cs-actions">
+    <div v-if="actions.keep || actions.order || actions.undo || canDownload" class="cs-actions">
+      <button
+        v-if="canDownload"
+        type="button"
+        class="btn primary mini"
+        :disabled="busy || !toDownload"
+        :title="toDownload ? '' : 'Marca «bajar» en las que quieras'"
+        @click="steady(() => chat.downloadRows(msg))"
+      >
+        <Icon n="download" :t="12" /> Bajar de YouTube{{ toDownload ? ` (${toDownload})` : '' }}
+      </button>
       <button
         v-if="actions.keep"
         type="button"
