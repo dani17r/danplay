@@ -102,6 +102,11 @@ fn the_pasted_list_wins_when_it_is_fresh() {
 fn a_request_line_is_not_a_section() {
     assert!(is_request("Agrégame esto"));
     assert!(is_request("por favor verifica la lista"));
+    // la propia petición de la vigilia salía como «No tomé por canción»
+    assert!(is_request(
+        "hazme una lista llamada vigilia con estas canciones:"
+    ));
+    assert!(is_request("remplaza la que tenemos en la lista"));
     assert!(!is_request("Banda: Ana"));
     assert!(!is_request(""));
 }

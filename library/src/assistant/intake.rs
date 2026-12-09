@@ -96,6 +96,9 @@ pub struct SetItem {
 pub struct SetlistParse {
     pub is_setlist: bool,
     pub name_hint: String,
+    /// la línea de la cabecera, tal cual («hazme una lista llamada vigilia
+    /// con estas:»): también dice lo que se pide
+    pub header: String,
     pub items: Vec<SetItem>,
     pub people: Vec<String>,
     pub extras: Vec<String>,
@@ -1806,9 +1809,17 @@ fn words60(text: &str) -> Vec<String> {
 
 /// Si una línea SIN marcas parece el título de una canción y no una frase.
 fn title_like(text: &str) -> bool {
-    let words = tx::words(text);
-    let n = words.len().min(10);
-    if n == 0 || n > 8 || text.ends_with([',', '.', ';', ':']) {
+    // el guion de «Título - Artista» no es una palabra, y con él caben las dos
+    // cosas: «La bondad De Dios - Church of the city» son nueve, y es un título
+    let all = tx::words(text);
+    let dashed = all.iter().any(|w| matches!(*w, "-" | "–" | "—"));
+    let words: Vec<&str> = all
+        .into_iter()
+        .filter(|w| !matches!(*w, "-" | "–" | "—" | "|"))
+        .collect();
+    let n = words.len().min(16);
+    let most = if dashed { 14 } else { 8 };
+    if n == 0 || n > most || text.ends_with([',', '.', ';', ':']) {
         return false;
     }
     let first = tx::fold(tx::lstrip_chars(words[0], "¿¡"));
@@ -2450,8 +2461,31 @@ fn kind(p: &Prep, unmarked: bool) -> &'static str {
 }
 
 /// La cabecera de la lista: antes de la primera canción, si la hay.
+/// «hazme una lista llamada vigilia con estas canciones:»: el nombre que da
+/// una orden que presenta la lista.
+static CALLED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?i)\b(?:llamad[ao]s?|que se llame|con el nombre(?: de)?|de nombre|titulad[ao])\s+[«"'“]?([^«»"'“”:,;.!?\n]{1,60}?)[»"'”]?\s*(?:\bcon\b|\by\b|\bpara\b|:|,|$)"#,
+    )
+    .expect("nombre de lista")
+});
+
+/// El nombre de lista que da una orden («…una lista llamada vigilia…»).
+fn called(text: &str) -> Option<String> {
+    let name = CALLED.captures(text)?.get(1)?.as_str();
+    let name = tx::strip_chars(name.trim(), EDGE);
+    (!name.is_empty() && tx::words(name).len() <= 6).then(|| tx::head(name, MAX_TITLE).to_owned())
+}
+
 fn find_header(preps: &[Prep]) -> (Option<usize>, String) {
     for (i, p) in preps.iter().enumerate() {
+        if p.marker.is_empty()
+            && p.rd.urls().is_empty()
+            && is_order(&p.text(), false)
+            && let Some(name) = called(&p.text())
+        {
+            return (Some(i), name);
+        }
         if (p.marker.is_empty() || p.marker == "emo")
             && p.rd.urls().is_empty()
             && p.rd.order.is_empty()
@@ -2652,6 +2686,7 @@ pub fn parse(text: &str) -> SetlistParse {
     SetlistParse {
         is_setlist: true,
         name_hint: hint,
+        header: header.map_or_default(|i| preps[i].text()),
         items,
         people: asm.people.into_iter().map(|(_, name)| name).collect(),
         extras: asm.extras,
@@ -2672,8 +2707,10 @@ pub fn parse_setlist(text: &str) -> SetlistParse {
 static NEGATORS: Vocab = LazyLock::new(|| vocab("no nunca ni tampoco sin jamas"));
 static CHECK_VERBS: Vocab = LazyLock::new(|| {
     vocab(
-        "verifica verificar verifique comprueba comprobar compruebe revisa revisar revise \
-         chequea chequear checa checar",
+        "verifica verificar verifique verifiques verifiquen verificala verificalas \
+         comprueba comprobar compruebe compruebes comprueben compruebala compruebalas \
+         revisa revisar revise revises revisen revisala revisalas \
+         chequea chequear chequees checa checar",
     )
 });
 static ADD_VERBS: Vocab = LazyLock::new(|| {
@@ -2951,7 +2988,11 @@ fn strict(words: &[String]) -> bool {
 pub fn read_intent(text: &str) -> Intent {
     let parsed = parse_setlist(text);
     let source = if parsed.is_setlist {
-        parsed.extras.join("\n")
+        std::iter::once(parsed.header.clone())
+            .chain(parsed.extras.iter().cloned())
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
     } else {
         text.to_owned()
     };
