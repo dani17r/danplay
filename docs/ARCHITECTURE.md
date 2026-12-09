@@ -119,6 +119,17 @@ extensión), la aplicación se entera —`spawn` falla— y entonces **cerrar la
 ventana cierra la aplicación**. Dejarla viva y escondida sin icono sería
 dejarla sin forma de volver ni de salir.
 
+**Lo abierto desde el explorador suena sin ventana** (desde la 1.48, apagable
+en Ajustes). Quien va abriendo canciones una tras otra quiere oírlas, no que
+cada clic le ponga el reproductor entero delante. Por eso la ventana
+principal nace escondida (`"visible": false` en `tauri.conf.json`) y la
+enseña `setup`, salvo si se abrió con canciones y la opción está puesta:
+entonces decide `open::play` cuando ya sabe si hay bandeja. Sale igual si es
+la pista de una secuencia (la ventana ofrece abrirla entera) y si no hay
+bandeja, por lo de arriba. Con la ventana ya a la vista no se le da el foco:
+solo cambia lo que suena. Se recuerda en el archivo `open-in-background`,
+junto al del zoom, porque el arranque lo lee antes que la interfaz.
+
 ## Por qué no hay puerto TCP
 
 La API de la app no escucha en ningún sitio: el núcleo va dentro y la

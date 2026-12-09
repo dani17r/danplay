@@ -781,6 +781,17 @@ export const app = {
     inTauri
       ? invoke('set_ui_scale', { auto })
       : Promise.reject(new Error('Solo en la aplicación de escritorio')),
+  /**
+   * Lo que se abre desde el explorador suena sin enseñar la ventana
+   * (`open.rs`). Encendido salvo que se apague; fuera de la app, nada.
+   * @returns {Promise<boolean | null>}
+   */
+  openInBackground: () => (inTauri ? invoke('open_in_background') : Promise.resolve(null)),
+  /** Lo enciende o lo apaga; devuelve cómo queda. @param {boolean} on */
+  setOpenInBackground: (on) =>
+    inTauri
+      ? invoke('set_open_in_background', { on })
+      : Promise.reject(new Error('Solo en la aplicación de escritorio')),
   /** Se puede grabar con el micrófono (solo en la app de escritorio). */
   canRecord: inTauri,
   /** Empieza a grabar con el micrófono del sistema (para una guía). */

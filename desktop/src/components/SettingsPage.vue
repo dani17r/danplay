@@ -179,6 +179,24 @@ const uiScaleHint = computed(() => {
   )
 })
 
+// Lo que se abre desde el explorador suena sin enseñar la ventana (open.rs).
+// null: fuera de la app de escritorio, donde no aplica.
+const openInBackground = ref(/** @type {boolean | null} */ (null))
+async function loadOpenInBackground() {
+  try {
+    openInBackground.value = await app.openInBackground()
+  } catch {
+    openInBackground.value = null
+  }
+}
+async function setOpenInBackground(/** @type {boolean} */ on) {
+  try {
+    openInBackground.value = await app.setOpenInBackground(on)
+  } catch (e) {
+    notify(errorMessage(e))
+  }
+}
+
 // ---- separar en pistas: si se puede, lo bajado de cada modelo y la cola
 const separation = useSeparation()
 const sep = separation.state
@@ -240,6 +258,7 @@ async function load() {
 }
 onMounted(load)
 onMounted(loadUiScale)
+onMounted(loadOpenInBackground)
 
 // Donde va lo descargado: se pregunta la primera vez que se baja algo, y
 // aqui se ve y se cambia (utils/downloadFolder.js).
@@ -957,11 +976,18 @@ const ACCENT_OPTIONS = [
 
         <div class="page-col">
           <Card
-            v-if="player?.supported"
+            v-if="player?.supported || openInBackground !== null"
             title="Abrir canciones con DanPlay"
             note="Para que al abrir una canción desde el explorador de archivos suene aquí."
           >
-            <div class="setting-row">
+            <ToggleField
+              v-if="openInBackground !== null"
+              :model-value="openInBackground"
+              title="Sonar sin abrir el reproductor"
+              hint="Al abrir una canción desde fuera, suena sin que salga la ventana: la controlas desde el icono de la bandeja o los botones de música del sistema. Sin icono en la bandeja, la ventana sale igual."
+              @update:model-value="setOpenInBackground"
+            />
+            <div v-if="player?.supported" class="setting-row">
               <div>
                 <div>
                   {{
@@ -994,7 +1020,7 @@ const ACCENT_OPTIONS = [
                 }}
               </button>
             </div>
-            <div v-if="player.note" class="hint">{{ player.note }}</div>
+            <div v-if="player?.note" class="hint">{{ player.note }}</div>
           </Card>
 
           <Card

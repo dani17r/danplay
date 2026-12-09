@@ -18,6 +18,7 @@ use serde_json::json;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -138,6 +139,64 @@ pub fn open_bundles(app: &AppHandle, paths: Vec<String>) {
 #[tauri::command]
 pub fn take_opened_bundles(pending: tauri::State<'_, OpenedBundles>) -> Vec<String> {
     std::mem::take(&mut *pending.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+// ------------------------------------------------- sonar sin abrir la ventana
+
+/// Lo abierto desde fuera suena sin enseñar la ventana (encendido salvo que
+/// se apague en Ajustes).
+///
+/// Quien va abriendo canciones desde el explorador quiere oirlas, no que cada
+/// clic le ponga el reproductor entero delante de lo que estaba haciendo. La
+/// cancion se ve y se controla igual: en el icono de la bandeja, en los
+/// controles multimedia del sistema y en la ventanita.
+static IN_BACKGROUND: AtomicBool = AtomicBool::new(true);
+
+/// El archivo donde se recuerda que esta apagado, junto al del zoom
+/// (`ui_scale.rs`): lo lee el arranque, antes de decidir si enseña la ventana.
+const BACKGROUND_FILE: &str = "open-in-background";
+
+fn background_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join(BACKGROUND_FILE))
+}
+
+/// Al arrancar: lo que se dejo elegido (encendido si no hay nada).
+pub fn load_background(app: &AppHandle) {
+    let off = background_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .is_some_and(|s| s.trim() == "off");
+    IN_BACKGROUND.store(!off, Ordering::Relaxed);
+}
+
+pub fn in_background() -> bool {
+    IN_BACKGROUND.load(Ordering::Relaxed)
+}
+
+/// Si lo abierto desde fuera suena sin enseñar la ventana.
+#[tauri::command]
+pub fn open_in_background() -> bool {
+    in_background()
+}
+
+/// Lo enciende o lo apaga, y lo recuerda.
+#[tauri::command]
+pub fn set_open_in_background(app: AppHandle, on: bool) -> Result<bool, String> {
+    let file = background_file(&app).ok_or("no encuentro la carpeta de ajustes")?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("no pude guardarlo: {e}"))?;
+    }
+    std::fs::write(&file, if on { "on" } else { "off" }).map_err(|e| format!("no pude guardarlo: {e}"))?;
+    IN_BACKGROUND.store(on, Ordering::Relaxed);
+    Ok(on)
+}
+
+/// Despues de poner a sonar lo abierto: si hay que enseñar la ventana.
+///
+/// Se enseña si la opcion esta apagada, si es la pista de una secuencia (la
+/// ventana ofrece abrirla entera, y eso hay que verlo) y si no hay bandeja: sin
+/// icono, la app quedaria sonando sin forma de verla ni de pararla.
+pub fn shows_window(background: bool, sequence: bool, tray: bool) -> bool {
+    !background || sequence || !tray
 }
 
 /// Lo mas que entra en la cola desde una carpeta.
@@ -341,7 +400,7 @@ async fn describe(address: &Address, paths: &[String], opened: usize) -> Vec<Tra
 /// quedarse callado esperando.
 const WAIT: Duration = Duration::from_secs(6);
 
-/// Pone a sonar esos archivos y enseña la ventana.
+/// Pone a sonar esos archivos y, si toca (`shows_window`), enseña la ventana.
 pub fn play(app: &AppHandle, paths: Vec<String>) {
     if paths.is_empty() {
         return;
@@ -391,10 +450,15 @@ pub fn play(app: &AppHandle, paths: Vec<String>) {
             });
         }
         let _ = app.emit(RECENT_EVENT, ());
+        let is_sequence = sequence.is_some();
         if let Some(folder) = sequence {
             let _ = app.emit(SEQUENCE_EVENT, folder);
         }
-        tray::show_main(&app);
+        // Con la ventana ya a la vista no se toca (ni se le roba el foco a
+        // lo que estes haciendo): solo cambia lo que suena.
+        if shows_window(in_background(), is_sequence, tray::available(&app)) {
+            tray::show_main(&app);
+        }
     });
 }
 
@@ -558,6 +622,19 @@ mod tests {
         let click = tracks.join("Click Track.wav").to_string_lossy().into_owned();
         assert_eq!(sequence_of(&click).as_deref(), song.to_str());
         let _ = std::fs::remove_dir_all(&song);
+    }
+
+    /// Abrir canciones desde fuera no pone la ventana delante, salvo que haga
+    /// falta verla.
+    #[test]
+    fn opening_from_outside_keeps_the_window_away_unless_needed() {
+        assert!(!shows_window(true, false, true), "lo normal: suena y ya");
+        assert!(shows_window(false, false, true), "con la opcion apagada, como antes");
+        assert!(shows_window(true, true, true), "una secuencia ofrece abrirse entera");
+        assert!(
+            shows_window(true, false, false),
+            "sin bandeja no habria forma de volver a la app"
+        );
     }
 
     #[test]
