@@ -2946,7 +2946,9 @@ Beat This!, los grafos del separador, el catálogo de voces y la foto del
 catálogo de modelos) y ONNX Runtime, la biblioteca oficial de Microsoft (la
 1.31.0; en los Mac con Intel, la 1.23.2, la última que hay para ellos: `ort`
 pide la API 23), con su licencia: lo pone `scripts/data.sh`, comprobado con
-su sha256 y en una caché (`~/.cache/danplay-<sistema>/`). La app se lo da al
+su sha256 y en una caché (`~/.cache/danplay-<sistema>/`); si Microsoft no
+responde, lo baja de la versión `tools-onnxruntime` del propio repositorio,
+copia exacta con la misma suma (Windows hace igual). La app se lo da al
 núcleo (`App::packaged`), y el núcleo busca ahí ONNX Runtime
 (`services::onnx`): en `usr/lib/DanPlay/data` en el `.deb` y el AppImage, en
 `Contents/Resources/data` en macOS y junto al ejecutable en Windows

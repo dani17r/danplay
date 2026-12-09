@@ -29,6 +29,10 @@ cd "$(dirname "$0")/.."
 
 DEST=desktop/src-tauri/data
 RELEASES=https://github.com/microsoft/onnxruntime/releases/download
+# Copia de los mismos archivos, con la misma suma, en la versión
+# «tools-onnxruntime» de DanPlay: se usa solo si la de Microsoft no responde
+# (el 23-nov cayó y los paquetes de escritorio de la 1.46.0 no salieron).
+MIRROR=https://github.com/dani17r/danplay/releases/download/tools-onnxruntime
 
 die () { printf '\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
 
@@ -93,7 +97,9 @@ file="$CACHE/$ARCHIVE"
 if [ ! -f "$file" ] || [ "$(sha256 "$file")" != "$SHA256" ]; then
     printf '  bajando %s\n' "$ARCHIVE"
     curl -sfL --retry 3 -o "$file.part" "$RELEASES/v$VERSION/$ARCHIVE" \
-      || { rm -f "$file.part"; die "no pude bajar $ARCHIVE"; }
+      || { printf '  no respondió Microsoft: de la copia de DanPlay\n'
+           curl -sfL --retry 3 -o "$file.part" "$MIRROR/$ARCHIVE"; } \
+      || { rm -f "$file.part"; die "no pude bajar $ARCHIVE (ni de la copia)"; }
     [ "$(sha256 "$file.part")" = "$SHA256" ] \
       || { rm -f "$file.part"; die "$ARCHIVE no es el que se esperaba (sha256)"; }
     mv "$file.part" "$file"

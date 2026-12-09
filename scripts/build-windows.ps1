@@ -42,11 +42,18 @@ foreach ($program in @('node', 'vp', 'cargo', 'rustc')) {
 # que se esperaba.
 $cache = Join-Path $env:LOCALAPPDATA 'danplay-windows'
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
-function Download($url, $sha, $name) {
+# `mirror`, si se da, es otra direccion del mismo archivo (misma suma) por si
+# la primera no responde.
+function Download($url, $sha, $name, $mirror = $null) {
     $file = Join-Path $cache $name
     if ((Test-Path $file) -and ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -eq $sha)) { return $file }
     Write-Host "   bajando $name"
-    Invoke-WebRequest -Uri $url -OutFile "$file.part"
+    try { Invoke-WebRequest -Uri $url -OutFile "$file.part" }
+    catch {
+        if (-not $mirror) { throw }
+        Write-Host "   no respondio ($_): de la copia de DanPlay"
+        Invoke-WebRequest -Uri $mirror -OutFile "$file.part"
+    }
     $real = (Get-FileHash "$file.part" -Algorithm SHA256).Hash.ToLower()
     if ($real -ne $sha) { Remove-Item "$file.part"; Fail "$name no es lo esperado (sha256 $real)" }
     Move-Item -Force "$file.part" $file
@@ -67,7 +74,8 @@ Step '2/4  datos que viajan con la app (ONNX Runtime y data/)'
 $data = 'desktop/src-tauri/data'
 Get-ChildItem $data -Exclude LEEME.txt | Remove-Item -Recurse -Force
 $ort = Download 'https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-win-x64-1.31.0.zip' `
-                '3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195' 'onnxruntime-win-x64-1.31.0.zip'
+                '3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195' 'onnxruntime-win-x64-1.31.0.zip' `
+                'https://github.com/dani17r/danplay/releases/download/tools-onnxruntime/onnxruntime-win-x64-1.31.0.zip'
 # Del .zip, solo la biblioteca y su licencia: con sus simbolos son 450 MB
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($ort)
