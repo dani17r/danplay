@@ -111,6 +111,10 @@ async function togglePlay() {
   if (!track.value) return emit('playSelected')
   await player.toggle()
 }
+/** Quita lo que suena y vacía la cola: el reproductor queda sin nada. */
+function unload() {
+  player.setQueue([])
+}
 // La aguja se arrastra; mientras, la barra y la hora siguen al puntero y el
 // salto se pide al soltar (un clic sin mover también vale). Ver useScrub.
 const { scrub, start: grabNeedle } = useScrub({ duration, seek: (s) => player.seek(s) })
@@ -348,25 +352,38 @@ useHotkeys({
     />
 
     <div class="pl-info">
-      <div
-        class="title"
-        :title="track?.title || undefined"
-        style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
-      >
-        {{ track?.title || 'Nada sonando' }}
+      <div class="pl-text">
+        <div
+          class="title"
+          :title="track?.title || undefined"
+          style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
+        >
+          {{ track?.title || 'Nada sonando' }}
+        </div>
+        <div
+          class="sub"
+          :title="failure || track?.artist || undefined"
+          style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
+        >
+          <span v-if="failure" style="color: var(--red)">{{ failure }}</span>
+          <template v-else>
+            {{ track?.artist || '—' }}
+            <span v-if="track?.key" class="mono"> · {{ track.key }}</span>
+            <span v-if="track?.bpm" class="mono"> · {{ Math.round(track.bpm) }} bpm</span>
+          </template>
+        </div>
       </div>
-      <div
-        class="sub"
-        :title="failure || track?.artist || undefined"
-        style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
+      <!-- quitar lo que suena: el reproductor se queda sin nada -->
+      <button
+        v-if="track"
+        type="button"
+        class="pl-btn pl-unload"
+        title="Quitar esta canción del reproductor"
+        aria-label="Quitar esta canción del reproductor"
+        @click="unload"
       >
-        <span v-if="failure" style="color: var(--red)">{{ failure }}</span>
-        <template v-else>
-          {{ track?.artist || '—' }}
-          <span v-if="track?.key" class="mono"> · {{ track.key }}</span>
-          <span v-if="track?.bpm" class="mono"> · {{ Math.round(track.bpm) }} bpm</span>
-        </template>
-      </div>
+        <Icon n="close" :t="14" />
+      </button>
     </div>
 
     <div class="pl-controls">
