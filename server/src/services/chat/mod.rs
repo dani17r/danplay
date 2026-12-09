@@ -89,32 +89,88 @@ fn visible_user(messages: &[Dict]) -> Vec<&Dict> {
         .collect()
 }
 
-/// La última lista pegada de la conversación.
+/// La lista pegada de la conversación: la última, con las tandas de antes
+/// que fueron a la misma lista.
+///
+/// «Hazme una lista llamada vigilia con estas:» y luego «agrega estas:» son
+/// UNA lista en dos tandas: al pedir «verifica que todas sean las que te
+/// pasé», con la última sola se comprobaba la mitad y la otra mitad salía
+/// como «sobran». Hacia atrás se juntan las tandas sin nombre y la primera
+/// con nombre; una lista con otro nombre es otro repertorio y corta.
 fn last_setlist(messages: &[Dict]) -> Option<intake::SetlistParse> {
-    let mut seen = 0;
+    let mut found: Vec<intake::SetlistParse> = Vec::new();
+    let mut seen_msgs = 0;
     for m in messages.iter().rev() {
-        let role = m.get("role").and_then(Value::as_str);
-        if !matches!(role, Some("me" | "user"))
-            || yes(m, "hidden")
-            || yes(m, "event")
-            || yes(m, "app")
-        {
+        let mine = matches!(m.get("role").and_then(Value::as_str), Some("me" | "user"))
+            && !yes(m, "hidden")
+            && !yes(m, "event")
+            && !yes(m, "app");
+        if !mine {
             continue;
         }
-        seen += 1;
-        if seen > 60 {
+        seen_msgs += 1;
+        if seen_msgs > 60 {
             break;
         }
-        if let Some(Value::String(t)) = m.get("text")
-            && !t.trim().is_empty()
+        let Some(parsed) = one_setlist(m) else {
+            continue;
+        };
+        let named = !parsed.name_hint.trim().is_empty();
+        let ours = found
+            .iter()
+            .find(|f| !f.name_hint.trim().is_empty())
+            .map(|f| library::names::search_form(&f.name_hint));
+        if named
+            && ours
+                .as_ref()
+                .is_some_and(|o| *o != library::names::search_form(&parsed.name_hint))
         {
-            let parsed = intake::parse_setlist(t);
-            if parsed.is_setlist {
-                return Some(parsed);
-            }
+            break;
+        }
+        let stop = named;
+        found.push(parsed);
+        if stop {
+            break;
         }
     }
-    None
+    let mut parts = found.into_iter().rev();
+    let mut all = parts.next()?;
+    let mut seen: Vec<String> = all.items.iter().map(|i| i.query.clone()).collect();
+    for p in parts {
+        if !p.name_hint.trim().is_empty() {
+            all.name_hint = p.name_hint;
+        }
+        for it in p.items {
+            if !seen.contains(&it.query) {
+                seen.push(it.query.clone());
+                all.items.push(it);
+            }
+        }
+        all.extras.extend(p.extras);
+        all.truncated += p.truncated;
+    }
+    for (i, it) in all.items.iter_mut().enumerate() {
+        it.n = i + 1;
+    }
+    Some(all)
+}
+
+/// La lista pegada en un mensaje de la persona, si la hay (los avisos de la
+/// app no cuentan).
+fn one_setlist(m: &Dict) -> Option<intake::SetlistParse> {
+    let role = m.get("role").and_then(Value::as_str);
+    if !matches!(role, Some("me" | "user")) || yes(m, "hidden") || yes(m, "event") || yes(m, "app")
+    {
+        return None;
+    }
+    let Some(Value::String(t)) = m.get("text") else {
+        return None;
+    };
+    if t.trim().is_empty() {
+        return None;
+    }
+    let parsed = intake::parse_setlist(t);
+    parsed.is_setlist.then_some(parsed)
 }
 
 /// Lo que la app lee del turno por su cuenta, sin el modelo: la lista
@@ -148,6 +204,7 @@ pub fn turn_for(recent: &[Dict], chat_id: Option<i64>) -> Turn {
         }
     }
     turn.intent = intake::read_intent(&said);
+    turn.said.clone_from(&said);
     if let Some(s) = &turn.setlist {
         turn.name_hint.clone_from(&s.name_hint);
     }
@@ -172,10 +229,16 @@ fn answer_pasted_list(app: &App, turn: &mut Turn) -> Option<Value> {
         // o hace una pregunta junto a la lista, sigue el camino normal.
         let asks_more = turn.intent.replace || turn.intent.no_download || turn.intent.adds;
         let asks_too = s.extras.iter().any(|e| e.contains('?'));
-        if !turn.fresh || asks_more || asks_too {
+        if !turn.fresh && turn.intent.check && !asks_more && about_the_list(&turn.said, &name) {
+            // «verifica que todas sean las que te pasé»: la lista escrita (todas
+            // sus tandas) contra la de la app, contado por el código. El modelo
+            // lo hacía a mano y se inventaba lo que no había mirado
+            verify_list(app, turn, &name)
+        } else if !turn.fresh || asks_more || asks_too {
             return None;
+        } else {
+            check_list(app, turn, &name)
         }
-        check_list(app, turn, &name)
     };
     Some(json!({"text": text, "tools": [tool], "actions": [], "confirm": null}))
 }
@@ -204,6 +267,44 @@ fn make_list(app: &App, turn: &mut Turn, name: &str) -> (String, Value) {
         format!("Hecho: {summary}."),
         json!({"name": "fill_playlist", "summary": summary}),
     )
+}
+
+/// Si lo que dijo habla de la lista (o de sus canciones), y no de otra cosa.
+fn about_the_list(said: &str, name: &str) -> bool {
+    let said = library::names::search_form(said);
+    let name = library::names::search_form(name);
+    said.split_whitespace().any(|w| {
+        matches!(
+            w,
+            "lista" | "canciones" | "temas" | "repertorio" | "setlist"
+        )
+    }) || (!name.is_empty() && said.contains(&name))
+}
+
+/// Compara la lista de la app con la que escribió la persona (`fill_playlist`
+/// en modo «check»): qué está, qué falta (o es de otro artista) y qué sobra.
+/// No cambia nada.
+fn verify_list(app: &App, turn: &mut Turn, name: &str) -> (String, Value) {
+    let mut args = Dict::new();
+    args.insert("playlist".into(), Value::String(name.to_owned()));
+    args.insert("mode".into(), Value::String("check".into()));
+    let result =
+        setlist::fill(app, &args, turn).unwrap_or_else(|e| json!({ "error": e.to_string() }));
+    if result.get("error").is_some_and(value::truthy) {
+        let why = value::str_of(&result["error"]);
+        return (
+            format!("No he podido comprobar la lista «{name}»: {why}."),
+            json!({"name": "fill_playlist", "summary": format!("error: {why}")}),
+        );
+    }
+    let summary = tools::summarize("fill_playlist", &result);
+    let text = result
+        .get("_ui")
+        .and_then(|u| u.get("setlist"))
+        .and_then(|s| library::assistant::setlist::report(s, false).ok())
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| format!("Comprobé «{name}»: {summary}."));
+    (text, json!({"name": "fill_playlist", "summary": summary}))
 }
 
 /// Mira en la biblioteca qué hay de la lista pegada y qué falta, y pregunta qué

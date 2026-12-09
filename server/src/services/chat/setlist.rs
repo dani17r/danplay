@@ -28,6 +28,8 @@ pub struct Turn {
     /// si aún se puede pedir permiso en este turno
     pub can_ask: bool,
     pub chat_id: Option<i64>,
+    /// lo que dijo la persona en este turno (con la línea de antes si la presentaba)
+    pub said: String,
 }
 
 impl Default for Turn {
@@ -39,6 +41,7 @@ impl Default for Turn {
             name_hint: String::new(),
             can_ask: true,
             chat_id: None,
+            said: String::new(),
         }
     }
 }
