@@ -18,19 +18,19 @@ import { compareVersions } from '../utils/version.js'
 export const RELEASES = [
   {
     version: '1.47.3',
-    date: '',
+    date: '2026-12-09',
     summary: 'Vuelven los instaladores de Linux, Windows y macOS.',
     items: ['Los paquetes de escritorio se pueden hacer aunque falle la descarga de una biblioteca de Microsoft.']
   },
   {
     version: '1.47.2',
-    date: '',
+    date: '2026-12-09',
     summary: 'Dependencias al día con sus arreglos de seguridad.',
     items: ['Dos dependencias internas suben a versiones que corrigen fallos de seguridad.']
   },
   {
     version: '1.47.1',
-    date: '',
+    date: '2026-12-09',
     summary: 'El selector de modelos del chat ya no se queda cargando.',
     items: [
       'La lista de modelos aparece en pocos segundos: lo que aún no ha contestado se completa al volver a abrirla.',
@@ -39,7 +39,7 @@ export const RELEASES = [
   },
   {
     version: '1.47.0',
-    date: '',
+    date: '2026-12-09',
     summary: 'Reenviar tras un error, copiar la conversación y la lista pegada la hace la app.',
     items: [
       'Si el asistente falla, el último mensaje tiene un botón «Reenviar» que vuelve a enviar tu pregunta.',
@@ -51,7 +51,7 @@ export const RELEASES = [
   },
   {
     version: '1.46.0',
-    date: '',
+    date: '2026-11-23',
     summary: 'La clave de IA se ve y se copia con un ojito, y Gemini usa herramientas sin fallar.',
     items: [
       'La clave de IA se puede ver con un ojito y copiar con un botón, en la ventana de la clave y en el chat.',
@@ -62,7 +62,7 @@ export const RELEASES = [
   },
   {
     version: '1.45.0',
-    date: '',
+    date: '2026-11-23',
     summary:
       'Un sonido que se recupera solo, un estudio más fluido y un paquete mucho más pequeño.',
     items: [

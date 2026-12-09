@@ -3,7 +3,7 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## 1.47.3 — sin publicar
+## 1.47.3 — 2026-12-09
 
 Lo que cambió después de la 1.47.2.
 
@@ -16,7 +16,7 @@ Lo que cambió después de la 1.47.2.
   sha256) en la versión `tools-onnxruntime` de este repositorio. La app no
   cambia.
 
-## 1.47.2 — sin publicar
+## 1.47.2 — 2026-12-09
 
 Lo que cambió después de la 1.47.1.
 
@@ -26,7 +26,7 @@ Lo que cambió después de la 1.47.1.
   `cookie` a 0.18.3, que corrigen RUSTSEC-2026-0649, -0650, -0659 y -0594. La
   app hace lo mismo que antes.
 
-## 1.47.1 — sin publicar
+## 1.47.1 — 2026-12-09
 
 Lo que cambió después de la 1.47.0.
 
@@ -43,7 +43,7 @@ Lo que cambió después de la 1.47.0.
   ligeros, «Gemini» contenía «mini» y se tomaba por uno de ellos: por eso el
   chat recomendaba el más pequeño.
 
-## 1.47.0 — sin publicar
+## 1.47.0 — 2026-12-09
 
 Lo que cambió después de la 1.46.0 que ya tienes instalada.
 
@@ -83,7 +83,7 @@ Lo que cambió después de la 1.46.0 que ya tienes instalada.
 - **El título de la lista no cuenta como canción.** «*Domingo 34*» deja de
   aparecer como una pista que hay que buscar.
 
-## 1.46.0 — sin publicar
+## 1.46.0 — 2026-11-23
 
 Lo que cambió después de la 1.45.0 que ya tienes instalada.
 
@@ -110,7 +110,7 @@ Lo que cambió después de la 1.45.0 que ya tienes instalada.
   uno o dos píxeles, y la línea de tiempo del estudio otra en todos los
   tamaños.
 
-## 1.45.0 — sin publicar
+## 1.45.0 — 2026-11-23
 
 Una revisión entera de lo que no se ve: que el sonido no se quede mudo,
 seguridad, rapidez, tamaño de descarga, la CI y limpieza. El plan, con el
