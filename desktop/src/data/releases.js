@@ -17,6 +17,12 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.47.2',
+    date: '',
+    summary: 'Dependencias al día con sus arreglos de seguridad.',
+    items: ['Dos dependencias internas suben a versiones que corrigen fallos de seguridad.']
+  },
+  {
     version: '1.47.1',
     date: '',
     summary: 'El selector de modelos del chat ya no se queda cargando.',

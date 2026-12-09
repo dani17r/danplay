@@ -3,6 +3,16 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.47.2 — sin publicar
+
+Lo que cambió después de la 1.47.1.
+
+### Arreglado
+
+- **Dependencias con avisos de seguridad.** `serde_json` sube a 1.0.157 y
+  `cookie` a 0.18.3, que corrigen RUSTSEC-2026-0649, -0650, -0659 y -0594. La
+  app hace lo mismo que antes.
+
 ## 1.47.1 — sin publicar
 
 Lo que cambió después de la 1.47.0.
