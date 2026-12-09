@@ -17,6 +17,12 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.47.3',
+    date: '',
+    summary: 'Vuelven los instaladores de Linux, Windows y macOS.',
+    items: ['Los paquetes de escritorio se pueden hacer aunque falle la descarga de una biblioteca de Microsoft.']
+  },
+  {
     version: '1.47.2',
     date: '',
     summary: 'Dependencias al día con sus arreglos de seguridad.',

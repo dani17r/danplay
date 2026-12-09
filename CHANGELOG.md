@@ -3,6 +3,19 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.47.3 — sin publicar
+
+Lo que cambió después de la 1.47.2.
+
+### Arreglado
+
+- **Los paquetes de escritorio ya no dependen de un solo servidor para ONNX
+  Runtime.** El 23-nov la descarga de Microsoft no respondía y los paquetes de
+  Linux, Windows y macOS de la 1.46.0 no se pudieron hacer (solo salió el de
+  Android). Ahora, si no responde, se baja de una copia exacta (la misma suma
+  sha256) en la versión `tools-onnxruntime` de este repositorio. La app no
+  cambia.
+
 ## 1.47.2 — sin publicar
 
 Lo que cambió después de la 1.47.1.
