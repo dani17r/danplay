@@ -403,8 +403,14 @@ fn calls_without_index_stay_apart() {
     assert_eq!(calls[0]["function"]["name"], "find_songs");
     assert_eq!(calls[0]["function"]["arguments"], "{\"items\":[\"a\"]}");
     assert_eq!(calls[1]["function"]["name"], "add_to_playlist");
-    assert_eq!(calls[1]["function"]["arguments"], "{\"ids\":[1],\"name\":\"vigilia\"}");
-    assert_eq!(calls[1]["extra_content"], json!({"google": {"thought_signature": "F2"}}));
+    assert_eq!(
+        calls[1]["function"]["arguments"],
+        "{\"ids\":[1],\"name\":\"vigilia\"}"
+    );
+    assert_eq!(
+        calls[1]["extra_content"],
+        json!({"google": {"thought_signature": "F2"}})
+    );
 }
 
 #[test]

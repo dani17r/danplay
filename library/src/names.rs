@@ -745,6 +745,78 @@ pub struct VideoDetection {
     pub confidence: f64,
 }
 
+/// Un texto con un solo espacio entre palabras (sin tocar tildes ni mayúsculas).
+fn squeeze(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// «Felipe Santos ft. Marcos Brunet»: el artista y su invitado.
+static ARTIST_FEAT: LazyLock<Re> = LazyLock::new(|| rx(r"(?i)\s+(?:feat\.?|ft\.?|featuring)\s+"));
+
+/// Lo que se lee de un vídeo, corregido con lo que la persona escribió en su
+/// lista («Tómalo - Hillsong»).
+///
+/// Cuando el vídeo es el que se pidió (su título lleva el de la línea) o lo
+/// leído no tiene sentido (el «título» es el nombre del artista pedido), el
+/// título es el de la línea: «Hillsong UNITED - Tómalo (Video de Letras)» se
+/// leía «Hillsong - United (Tomalo (de))», y «Felipe S. Santos y Marcos
+/// Brunet», «Felipe S. Santos - Marcos Brunet». El artista leído se queda si
+/// es el pedido (lleva su forma completa); si no, el de la línea. Si el vídeo
+/// no se parece a lo pedido, lo leído queda tal cual.
+pub fn steer(found: VideoDetection, wanted: &str, video_title: &str) -> VideoDetection {
+    let segs: Vec<String> = split(&ARTIST_SEP, wanted, 0)
+        .iter()
+        .map(|x| squeeze(x))
+        .filter(|x| !flat(x).is_empty())
+        .collect();
+    if segs.len() != 2 {
+        return found;
+    }
+    let video = flat(video_title);
+    let in_video = |s: &str| {
+        let f = flat(s);
+        f.chars().count() >= 3 && video.contains(&f)
+    };
+    // «Título - Artista» (lo normal en una lista) salvo que el vídeo diga lo contrario
+    let (title, artist) = if !in_video(&segs[0])
+        && in_video(&segs[1])
+        && flat(&found.artist).contains(&flat(&segs[0]))
+    {
+        (&segs[1], &segs[0])
+    } else {
+        (&segs[0], &segs[1])
+    };
+    let (fa, fw, ft) = (flat(&found.artist), flat(artist), flat(&found.title));
+    let title_is_a_name = !ft.is_empty() && fw.contains(&ft);
+    if !(in_video(title) || title_is_a_name || ft.is_empty()) {
+        return found;
+    }
+    let related = !fa.is_empty() && (fa.contains(&fw) || fw.contains(&fa));
+    let (artist, feat) = if related {
+        (found.artist.clone(), found.feat.clone())
+    } else {
+        match split(&ARTIST_FEAT, artist, 1).as_slice() {
+            [main, guest] => {
+                let guest = squeeze(guest);
+                let feat = if found.feat.is_empty() {
+                    guest
+                } else {
+                    found.feat.clone()
+                };
+                (squeeze(main), feat)
+            }
+            _ => (artist.clone(), found.feat.clone()),
+        }
+    };
+    VideoDetection {
+        artist,
+        title: title.clone(),
+        feat,
+        source: found.source,
+        confidence: found.confidence,
+    }
+}
+
 static CHANNEL_JOINER: LazyLock<Re> =
     LazyLock::new(|| rx(r"(?i)^\s*(feat\.?|ft\.?|con|y|&|x|,)\s+"));
 

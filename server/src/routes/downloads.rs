@@ -137,6 +137,7 @@ fn youtube_download(ctx: &mut Ctx<'_>) -> Result<Reply, ApiError> {
         results: body.results,
         force: body.force,
         source: "manual".into(),
+        labels: std::collections::HashMap::new(),
     };
     youtube::start_many(app, vec![query], wanted, token, None);
     Ok(json!({"ok": true, "active": true}).into())

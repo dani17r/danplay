@@ -514,11 +514,18 @@ fn collect_stream(
             // pueden leer: la herramienta corría sin ellos), y devueltas así
             // el turno siguiente era un 400 «invalid argument». Sin `index`,
             // un id distinto del de la ultima es una llamada nueva.
-            let new_id = tc.get("id").and_then(Value::as_str).filter(|v| !v.is_empty());
+            let new_id = tc
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty());
             let index = match tc.get("index").and_then(value::int_of) {
                 Some(i) => i,
                 None => match calls.last_key_value() {
-                    Some((&last, (id, ..))) if new_id.is_some_and(|n| !id.is_empty() && n != id) => last + 1,
+                    Some((&last, (id, ..)))
+                        if new_id.is_some_and(|n| !id.is_empty() && n != id) =>
+                    {
+                        last + 1
+                    }
                     Some((&last, _)) => last,
                     None => 0,
                 },

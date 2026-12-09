@@ -427,6 +427,7 @@ pub fn wanted_of(args: &Dict) -> youtube::Wanted {
         results: 1,
         force: args.get("force").is_some_and(value::truthy),
         source: "assistant".into(),
+        labels: std::collections::HashMap::new(),
     }
 }
 
