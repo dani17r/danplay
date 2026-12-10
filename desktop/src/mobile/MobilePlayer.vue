@@ -28,6 +28,7 @@ import CoverArt from '../components/ui/CoverArt.vue'
 import SliderField from '../components/ui/SliderField.vue'
 import { pctText } from '../utils/num.js'
 import { tapPlays } from './prefs.js'
+import MobileQueue from './MobileQueue.vue'
 
 const props = defineProps({
   study: Boolean,
@@ -60,6 +61,10 @@ const { scrub, start: grab } = useScrub({ duration, seek: (s) => player.seek(s) 
 const shown = computed(() => (scrub.active ? scrub.value : position.value))
 const pct = computed(() =>
   duration.value ? Math.min(100, (shown.value / duration.value) * 100) + '%' : '0%'
+)
+/** Lo andado, de 0 a 1 (la raya de la barra baja). */
+const fraction = computed(() =>
+  duration.value ? Math.min(1, Math.max(0, shown.value / duration.value)) : 0
 )
 const segments = computed(() => (duration.value ? loops.value : []))
 const originLabel = computed(() => origin.value?.label || 'Mis pistas')
@@ -273,7 +278,7 @@ function lyricsNow() {
   >
     <template v-if="!study">
       <div class="m-mini-progress" aria-hidden="true">
-        <span :style="{ width: pct }"></span>
+        <span :style="{ transform: `scaleX(${fraction})` }"></span>
       </div>
       <!-- el asa dice que la barra se puede subir -->
       <span v-if="track" class="m-mini-handle" aria-hidden="true"></span>
@@ -597,43 +602,15 @@ function lyricsNow() {
 
       <!-- la cola, encima -->
       <transition name="m-sheet">
-        <div v-if="showQueue" class="m-queue" role="region" aria-label="Cola de reproducción">
-          <div class="m-queue-head">
-            <strong>Cola</strong>
-            <span>{{ queue.length }} canciones · {{ originLabel }}</span>
-            <button
-              type="button"
-              class="m-icon"
-              aria-label="Cerrar la cola"
-              @click="showQueue = false"
-            >
-              <Icon n="close" :t="22" />
-            </button>
-          </div>
-          <ol class="m-queue-list">
-            <li v-for="(s, i) in queue" :key="s.id">
-              <button
-                type="button"
-                class="m-queue-row"
-                :class="{ now: track?.id === s.id }"
-                :aria-current="track?.id === s.id ? 'true' : undefined"
-                @click="player.jump(s.id)"
-              >
-                <span class="m-queue-n">
-                  <span v-if="track?.id === s.id && playing" class="m-eq"
-                    ><i></i><i></i><i></i
-                  ></span>
-                  <template v-else>{{ i + 1 }}</template>
-                </span>
-                <span class="m-queue-text">
-                  <span class="m-queue-title">{{ s.title }}</span>
-                  <span class="m-queue-sub">{{ s.artist || '—' }}</span>
-                </span>
-                <span class="m-queue-dur">{{ s.duration ? formatTime(s.duration) : '' }}</span>
-              </button>
-            </li>
-          </ol>
-        </div>
+        <MobileQueue
+          v-if="showQueue"
+          :queue="queue"
+          :current-id="track?.id ?? null"
+          :playing="playing"
+          :origin="originLabel"
+          @close="showQueue = false"
+          @jump="(id) => player.jump(id)"
+        />
       </transition>
     </div>
   </transition>

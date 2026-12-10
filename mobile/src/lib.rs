@@ -292,6 +292,10 @@ fn core_ready() -> bool {
 /// escribir, y salia «no es un ZIP» o «pista.json está roto». El numero
 /// empieza de cero en cada arranque: lo que dejara un cierre a medias lo pisa
 /// una importacion de despues.
+/// Lo más que puede pesar un `.danpista` que llega (va comprimido: una
+/// secuencia de veinte pistas ronda los 150 MB).
+const MAX_INCOMING: u64 = 1_500_000_000;
+
 fn copy_and_import(
     lib: &Library,
     from: &mut impl std::io::Read,
@@ -303,9 +307,15 @@ fn copy_and_import(
     let result = std::fs::File::create(&copy)
         .map_err(|e| e.to_string())
         .and_then(|mut to| {
-            std::io::copy(from, &mut to)
-                .map(|_| ())
-                .map_err(|e| format!("no se pudo copiar: {e}"))
+            // con tope: lo que llega por «Abrir con» lo manda otra app, y un
+            // flujo sin fin llenaba el almacenamiento antes de saber si era un ZIP
+            let mut limited = std::io::Read::take(&mut *from, MAX_INCOMING + 1);
+            let copied = std::io::copy(&mut limited, &mut to)
+                .map_err(|e| format!("no se pudo copiar: {e}"))?;
+            if copied > MAX_INCOMING {
+                return Err("ese archivo es demasiado grande para ser una pista".into());
+            }
+            Ok(())
         })
         .and_then(|()| lib.import(&copy));
     let _ = std::fs::remove_file(&copy);
@@ -402,11 +412,36 @@ fn protocol(
     .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
 }
 
+/// Si esa dirección es de la propia app (y se puede cargar en su WebView).
+/// En desarrollo la interfaz la sirve Vite desde la PC: vale cualquiera.
+fn stays_inside(url: &tauri::Url) -> bool {
+    if cfg!(debug_assertions) {
+        return true;
+    }
+    match url.scheme() {
+        "tauri" | "danplay" | "about" | "blob" | "data" => true,
+        "http" | "https" => url
+            .host_str()
+            .is_some_and(|h| h == "localhost" || h.ends_with(".localhost")),
+        _ => false,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(
+            // Dentro del WebView solo se carga la app. Un enlace a una web de
+            // fuera (el Telegram de «Acerca de») la sustituía entera, sin
+            // vuelta atrás, y esa web tenía a mano los puentes de Android
+            // (la lista de la música del teléfono). Los enlaces de fuera se
+            // abren fuera (`DanPlayAndroid.open`).
+            tauri::plugin::Builder::<tauri::Wry>::new("solo-la-app")
+                .on_navigation(|_webview, url| stays_inside(url))
+                .build(),
+        )
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let dir = data.join("tracks");

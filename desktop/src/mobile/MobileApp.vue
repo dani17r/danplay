@@ -14,7 +14,7 @@
  * organizar, descargar, separar, renombrar ni del asistente: eso es de la PC.
  * Sí hay listas (el repertorio del domingo) y favoritas.
  */
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { api, errorMessage } from '../api.js'
 import { usePlayback } from '../composables/usePlayback.js'
 import { useClick } from '../composables/useClick.js'
@@ -60,7 +60,12 @@ const view = ref(
     kind: 'all'
   })
 )
-const songs = ref(/** @type {any[]} */ ([]))
+// sin reactividad por dentro: con la música del teléfono son miles de
+// canciones, y ordenarlas a través de miles de proxies era lo más lento de
+// abrir la vista. Todo lo que la cambia pone una lista nueva.
+const songs = shallowRef(/** @type {any[]} */ ([]))
+/** La música del teléfono entera, ya traída: la búsqueda filtra aquí. */
+const phoneAll = shallowRef(/** @type {any[] | null} */ (null))
 const lists = ref(/** @type {any[]} */ ([]))
 const total = ref(0)
 const favorites = ref(0)
@@ -157,7 +162,22 @@ const plain = (s) =>
     .normalize('NFD')
     .replace(/\p{Mn}/gu, '')
 
+/** Las que llevan todas las palabras de lo buscado en esos campos. */
+function matching(list, fields) {
+  const words = plain(query.value).split(/\s+/).filter(Boolean)
+  if (!words.length) return list
+  return list.filter((s) => {
+    const hay = plain(fields.map((f) => s[f] || '').join(' '))
+    return words.every((w) => hay.includes(w))
+  })
+}
+
+// cada carga lleva su número: si mientras llegaba se pidió otra (otra tecla,
+// otra vista), la vieja no pisa a la nueva
+let loadSeq = 0
 async function load() {
+  const mine = ++loadSeq
+  const stale = () => mine !== loadSeq
   loading.value = true
   try {
     if (view.value.kind === 'phone') {
@@ -166,33 +186,39 @@ async function load() {
         songs.value = []
         return
       }
-      let r = await api.phoneSongs(query.value ? { q: query.value } : {})
-      // la primera vez: a buscarla
-      if (!r.total && !query.value) {
-        await scanPhone()
-        r = await api.phoneSongs({})
+      // la lista entera se trae una vez (son miles: unos MB de JSON); buscar
+      // es filtrarla aquí, no volver a pedirla en cada tecla
+      if (!phoneAll.value) {
+        let r = await api.phoneSongs({})
+        // la primera vez: a buscarla
+        if (!r.total) {
+          await scanPhone()
+          r = await api.phoneSongs({})
+        }
+        if (stale()) return
+        phoneAll.value = r.songs || []
       }
-      phoneTotal.value = r.total || 0
-      songs.value = r.songs || []
+      phoneTotal.value = phoneAll.value.length
+      songs.value = matching(phoneAll.value, ['title', 'artist', 'album'])
       return
     }
     if (view.value.kind === 'list') {
       const r = await api.playlistSongs(view.value.id)
-      const words = plain(query.value).split(/\s+/).filter(Boolean)
-      songs.value = (r.songs || []).filter((s) =>
-        words.every((w) => plain(`${s.title} ${s.artist} ${s.key}`).includes(w))
-      )
+      if (stale()) return
+      songs.value = matching(r.songs || [], ['title', 'artist', 'key'])
     } else {
       const r = await api.search({ q: query.value, limit: '20000' })
+      if (stale()) return
       const all = r.songs || []
       if (!query.value) total.value = all.length
       songs.value = view.value.kind === 'favorites' ? all.filter((s) => s.favorite) : all
     }
   } catch (e) {
+    if (stale()) return
     notify('No se pudieron leer las pistas: ' + errorMessage(e))
     if (view.value.kind === 'list') go({ kind: 'all' })
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
 }
 async function loadLists() {
@@ -272,6 +298,7 @@ async function givePermission() {
   if (await askMusicPermission()) {
     needPermission.value = false
     await scanPhone().catch(() => null)
+    phoneAll.value = null
     await load()
   } else {
     notify('Sin el permiso, DanPlay no puede ver la música del teléfono', 'info', 5)
@@ -285,11 +312,13 @@ async function rescan() {
   } catch (e) {
     notify('No se pudo mirar la música: ' + errorMessage(e))
   }
+  phoneAll.value = null
   await load()
 }
 async function foldersDone(n) {
   foldersOpen.value = false
   notify(`${n} ${n === 1 ? 'canción' : 'canciones'} en las carpetas elegidas`, 'ok', 3)
+  phoneAll.value = null
   await load()
 }
 
@@ -1084,6 +1113,7 @@ onUnmounted(() => delete window.__danplayOpen)
         :picking="picking"
         :picked="picked"
         :label="title"
+        :reset-key="view.kind + '|' + (view.id ?? '') + '|' + query + '|' + sortNow"
         @pick="togglePick"
         @select="select"
         @play="play"

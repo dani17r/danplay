@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 /// Lo que se reconoce como audio.
@@ -86,6 +86,45 @@ pub struct Music {
     saved: Mutex<Saved>,
     /// Lo que cuenta Android que hay (None: se recorren las carpetas).
     media: Mutex<Option<Vec<Media>>>,
+    /// El número de la última versión del índice que se escribió: una
+    /// escritura a la vez (dos pisarían el temporal) y nunca una más vieja
+    /// encima de una más nueva.
+    writing: Mutex<u64>,
+    /// El número de la siguiente versión (se toma con `saved` cogido).
+    version: std::sync::atomic::AtomicU64,
+    /// La onda de la última canción que se miró, ya reducida (`Envelope`).
+    wave: Mutex<Option<Arc<Envelope>>>,
+}
+
+/// La onda de una canción del teléfono, reducida: el pico y la energía de
+/// cada bloque de `BLOCK` muestras a 11 kHz (unas 170 por segundo, de sobra
+/// para dibujarla acercada). Sacarla es decodificar el archivo entero, y se
+/// hacía en cada petición: al acercar o desplazar la onda, una decodificación
+/// completa cada vez, mientras suena.
+struct Envelope {
+    id: i64,
+    mtime: u64,
+    peaks: Vec<f32>,
+    /// la suma de cuadrados de cada bloque, y cuántas muestras tuvo
+    energy: Vec<f32>,
+    block: usize,
+}
+
+/// Muestras (a 11 kHz) por bloque de la onda reducida.
+const BLOCK: usize = 64;
+
+/// De una onda de `len` columnas que dura `duration` segundos, las columnas
+/// del trozo `range` (de qué segundo a cuál). None: toda, o no se sabe.
+pub fn slice_of(len: usize, duration: f64, range: Option<(f64, f64)>) -> Option<(usize, usize)> {
+    let (start, end) = range?;
+    let known = duration > 0.0 && end > start;
+    if len == 0 || !known {
+        return None;
+    }
+    let at = |t: f64| ((t / duration).clamp(0.0, 1.0) * len as f64) as usize;
+    let a = at(start).min(len - 1);
+    let z = at(end).clamp(a + 1, len);
+    Some((a, z))
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -221,6 +260,9 @@ impl Music {
             root,
             saved: Mutex::new(saved),
             media: Mutex::new(None),
+            writing: Mutex::new(0),
+            version: std::sync::atomic::AtomicU64::new(1),
+            wave: Mutex::new(None),
         }
     }
 
@@ -306,11 +348,30 @@ impl Music {
     }
 
     fn save(&self, saved: &Saved) {
-        if let Ok(text) = serde_json::to_vec(saved) {
-            let tmp = self.file.with_extension("json.part");
-            if fs::write(&tmp, text).is_ok() {
-                let _ = fs::rename(tmp, &self.file);
-            }
+        if let Some((version, text)) = self.frozen(saved) {
+            self.write(version, &text);
+        }
+    }
+
+    /// El índice en texto y su número de versión. Con `saved` cogido: el
+    /// número dice en qué orden quedó.
+    fn frozen(&self, saved: &Saved) -> Option<(u64, Vec<u8>)> {
+        let version = self
+            .version
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        serde_json::to_vec(saved).ok().map(|text| (version, text))
+    }
+
+    /// El índice ya en texto, al disco (primero a un temporal), salvo que ya
+    /// se haya escrito uno más nuevo.
+    fn write(&self, version: u64, text: &[u8]) {
+        let mut last = lock(&self.writing);
+        if version < *last {
+            return;
+        }
+        let tmp = self.file.with_extension("json.part");
+        if fs::write(&tmp, text).is_ok() && fs::rename(tmp, &self.file).is_ok() {
+            *last = version;
         }
     }
 
@@ -453,8 +514,22 @@ impl Music {
         n
     }
 
+    #[cfg(test)]
     pub fn songs(&self) -> Vec<Song> {
         lock(&self.saved).songs.clone()
+    }
+
+    /// Cuántas hay, y las que casan con `matches` ya como JSON. Sin copiar
+    /// el índice entero (miles de canciones) en cada tecla de la búsqueda.
+    pub fn search(&self, matches: impl Fn(&Song) -> bool) -> (usize, Vec<Value>) {
+        let saved = lock(&self.saved);
+        let found = saved
+            .songs
+            .iter()
+            .filter(|s| matches(s))
+            .map(to_json)
+            .collect();
+        (saved.songs.len(), found)
     }
 
     pub fn get(&self, id: i64) -> Option<Song> {
@@ -476,48 +551,93 @@ impl Music {
     /// Guarda lo del modo estudio de una canción del teléfono.
     pub fn set_study(&self, id: i64, study: &Value) -> Option<Value> {
         let s = self.get(id)?;
-        {
+        // con el candado solo se arma el texto; al disco se escribe fuera. El
+        // índice es de alrededor de 1 MB y se guarda a cada cambio del
+        // estudio: escrito con el candado puesto, el reproductor esperaba
+        // para cargar la canción siguiente (`get`)
+        let frozen = {
             let mut saved = lock(&self.saved);
             if study.as_object().is_some_and(|o| !o.is_empty()) {
                 saved.study.insert(s.path.clone(), study.clone());
             } else {
                 saved.study.remove(&s.path);
             }
-            self.save(&saved);
+            self.frozen(&saved)
+        };
+        if let Some((version, text)) = frozen {
+            self.write(version, &text);
         }
         self.song(id, false)
     }
 
-    /// La forma de onda (pico y RMS por columna), leyendo el archivo.
-    pub fn waveform(&self, id: i64, buckets: usize) -> Option<Value> {
+    /// La onda reducida de esa canción: la guardada si es la misma (y el
+    /// archivo no cambió), o decodificándolo entero.
+    fn envelope(&self, s: &Song) -> Option<Arc<Envelope>> {
         use danplay_engine::decode::Part;
 
-        let s = self.get(id)?;
+        if let Some(e) = lock(&self.wave)
+            .as_ref()
+            .filter(|e| e.id == s.id && e.mtime == s.mtime)
+        {
+            return Some(Arc::clone(e));
+        }
         let mut part = Part::open_file(Path::new(&s.path), 44_100, 0).ok()?;
-        let mut samples = Vec::new();
+        let (mut peaks, mut energy) = (Vec::new(), Vec::new());
+        let (mut peak, mut sum, mut n_in) = (0f32, 0f32, 0usize);
         let mut buf = vec![0f32; 16_384];
         loop {
             let n = part.read(&mut buf);
             // a mono y a 11 kHz: para dibujar sobra
             for f in buf[..n * 2].as_chunks::<8>().0 {
-                samples.push((f[0] + f[1]).abs().max((f[4] + f[5]).abs()) * 0.5);
+                let v = (f[0] + f[1]).abs().max((f[4] + f[5]).abs()) * 0.5;
+                peak = peak.max(v);
+                sum += v * v;
+                n_in += 1;
+                if n_in == BLOCK {
+                    peaks.push(peak);
+                    energy.push(sum);
+                    (peak, sum, n_in) = (0.0, 0.0, 0);
+                }
             }
             if n < buf.len() / 2 {
                 break;
             }
         }
-        if samples.is_empty() {
+        if n_in > 0 {
+            peaks.push(peak);
+            // como si el bloque estuviera entero: la energía por muestra
+            energy.push(sum * BLOCK as f32 / n_in as f32);
+        }
+        if peaks.is_empty() {
             return None;
         }
-        let buckets = buckets.clamp(1, 4000).min(samples.len());
+        let e = Arc::new(Envelope {
+            id: s.id,
+            mtime: s.mtime,
+            peaks,
+            energy,
+            block: BLOCK,
+        });
+        *lock(&self.wave) = Some(Arc::clone(&e));
+        Some(e)
+    }
+
+    /// La forma de onda (pico y RMS por columna), entera o solo el trozo
+    /// `range` (de qué segundo a cuál, para la onda acercada: se ignoraba y
+    /// volvía la canción entera).
+    pub fn waveform(&self, id: i64, buckets: usize, range: Option<(f64, f64)>) -> Option<Value> {
+        let s = self.get(id)?;
+        let e = self.envelope(&s)?;
+        let (from, to) = slice_of(e.peaks.len(), s.duration, range).unwrap_or((0, e.peaks.len()));
+        let len = to - from;
+        let buckets = buckets.clamp(1, 4000).min(len);
         let mut peaks = Vec::with_capacity(buckets);
         let mut rms = Vec::with_capacity(buckets);
         for b in 0..buckets {
-            let a = b * samples.len() / buckets;
-            let z = ((b + 1) * samples.len() / buckets).max(a + 1);
-            let chunk = &samples[a..z];
-            let peak = chunk.iter().copied().fold(0f32, f32::max);
-            let energy = chunk.iter().map(|v| v * v).sum::<f32>() / chunk.len() as f32;
+            let a = from + b * len / buckets;
+            let z = (from + (b + 1) * len / buckets).max(a + 1).min(to);
+            let peak = e.peaks[a..z].iter().copied().fold(0f32, f32::max);
+            let energy = e.energy[a..z].iter().sum::<f32>() / ((z - a) * e.block) as f32;
             peaks.push((peak.min(1.0) * 1000.0).round() / 1000.0);
             rms.push((energy.sqrt().min(1.0) * 1000.0).round() / 1000.0);
         }

@@ -21,6 +21,25 @@ import { compareVersions } from '../utils/version.js'
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.51.1',
+    date: '',
+    summary: 'La app del celular, más segura y más rápida.',
+    items: [
+      'La app del celular busca sin releer el disco y trae la música del teléfono una sola vez.',
+      'Una pista manipulada ya no puede colgar la app del celular ni leer otros archivos.',
+      'En el celular, una carátula ya no echa los botones del reproductor fuera de la pantalla.'
+    ],
+    phoneSummary: 'Más segura y más rápida, y varios arreglos de diseño.',
+    phone: [
+      'Buscar es inmediato: ya no se relee cada pista en cada tecla, ni la música del teléfono entera.',
+      'La onda de una canción del teléfono se saca una vez, y al acercarla se ve el trozo de verdad.',
+      'Una pista manipulada no puede colgar la app ni leer otros archivos, y ninguna web se carga dentro.',
+      'El enlace de Telegram se abre en Telegram.',
+      'Con carátula, el reproductor entero ya no deja fuera «Estudio», «Letra» y «Cola».',
+      'Con la letra «Muy grande» no se cortan los botones, y en los temas claros se ve la barra de tiempo.'
+    ]
+  },
+  {
     version: '1.51.0',
     date: '2026-12-10',
     summary: 'La app del celular, más cómoda: en horizontal, elegir varias, ordenar y más gestos.',

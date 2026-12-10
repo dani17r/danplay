@@ -13,10 +13,27 @@ use serde_json::{Value, json};
 
 /// Las canciones de una lista que están en el celular, en su orden.
 fn list_songs(lib: &Library, folders: &[String]) -> Vec<Value> {
+    // de la lista ya armada: abrir cada canción de cada lista eran cientos
+    // de lecturas cada vez que se abría el menú
+    let all = lib.songs();
+    let by_id: std::collections::HashMap<i64, &Value> = all
+        .iter()
+        .filter_map(|s| Some((s["id"].as_i64()?, s)))
+        .collect();
     folders
         .iter()
-        .filter_map(|f| lib.song(crate::library::numeric_id(f), true))
+        .filter_map(|f| {
+            by_id
+                .get(&crate::library::numeric_id(f))
+                .map(|s| (*s).clone())
+        })
         .collect()
+}
+
+/// El trozo que se pide de una onda (`start` y `end`, en segundos).
+fn range_of(q: &str) -> Option<(f64, f64)> {
+    let at = |k: &str| query(q, k).and_then(|v| v.parse::<f64>().ok());
+    Some((at("start")?, at("end")?)).filter(|(a, z)| a.is_finite() && z.is_finite() && z > a)
 }
 
 /// Las carpetas de los ids que manda la interfaz (`{"ids": [...]}`), sin las
@@ -128,7 +145,7 @@ pub fn handle(lib: &Library, method: &str, full: &str, body: Option<&str>) -> Re
             let all = lib.songs();
             let total = all.len();
             let songs: Vec<Value> = all
-                .into_iter()
+                .iter()
                 .filter(|s| {
                     let haystack = plain(&format!(
                         "{} {} {} {}",
@@ -139,6 +156,7 @@ pub fn handle(lib: &Library, method: &str, full: &str, body: Option<&str>) -> Re
                     ));
                     words.iter().all(|w| haystack.contains(w.as_str()))
                 })
+                .cloned()
                 .collect();
             let count = songs.len();
             let songs: Vec<Value> = songs.into_iter().take(limit).collect();
@@ -247,16 +265,14 @@ pub fn handle(lib: &Library, method: &str, full: &str, body: Option<&str>) -> Re
                 .split_whitespace()
                 .map(str::to_string)
                 .collect();
-            let all = lib.music.songs();
-            let songs: Vec<Value> = all
-                .iter()
-                .filter(|s| {
+            // sin palabras no hay nada que comparar (ni que poner en minúsculas)
+            let (total, songs) = lib.music.search(|s| {
+                words.is_empty() || {
                     let haystack = plain(&format!("{} {} {}", s.title, s.artist, s.album));
                     words.iter().all(|w| haystack.contains(w.as_str()))
-                })
-                .map(crate::music::to_json)
-                .collect();
-            Ok(json!({"total": all.len(), "count": songs.len(), "songs": songs}))
+                }
+            });
+            Ok(json!({"total": total, "count": songs.len(), "songs": songs}))
         }
         ("GET", ["phone", "folder", _]) => {
             let list: Vec<Value> = lib
@@ -280,7 +296,7 @@ pub fn handle(lib: &Library, method: &str, full: &str, body: Option<&str>) -> Re
                 .and_then(|b| b.parse().ok())
                 .unwrap_or(800usize);
             lib.music
-                .waveform(id(1).ok_or_else(missing)?, buckets)
+                .waveform(id(1).ok_or_else(missing)?, buckets, range_of(q))
                 .ok_or((422, "no se pudo leer esa canción".into()))
         }
         ("GET", ["song", n, "beats"]) if n.starts_with('-') => {
@@ -312,7 +328,7 @@ pub fn handle(lib: &Library, method: &str, full: &str, body: Option<&str>) -> Re
                 .and_then(|b| b.parse().ok())
                 .unwrap_or(800usize)
                 .clamp(1, 4000);
-            lib.waveform(id(1).ok_or_else(missing)?, buckets)
+            lib.waveform(id(1).ok_or_else(missing)?, buckets, range_of(q))
                 .ok_or((422, "esta pista no trae su forma de onda".into()))
         }
         ("GET", ["song", _, "beats"]) => {

@@ -241,6 +241,10 @@ html[data-app='mobile'] :focus:not(:focus-visible) {
 .m-song-item {
   border-bottom: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
   transition: background-color 0.2s ease;
+  /* las filas que no se ven no se maquetan ni se pintan (tras bajar por
+     miles de canciones, cada cambio las repasaba todas) */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 69px;
 }
 .m-song-item.sel {
   background: color-mix(in srgb, var(--accent) 9%, var(--bg));
@@ -323,12 +327,14 @@ html[data-app='mobile'] :focus:not(:focus-visible) {
    columnas fijas, en 320 px «Letra» se salía de la pantalla */
 .m-song-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 0 var(--m-pad) 14px;
 }
+/* sin `min-width: 0`: con la letra «Muy grande» no caben los tres, y
+   encogidos se cortaba lo que dicen; el que no cabe baja a otra línea */
 .m-song-actions .m-chip-btn {
   flex: 1 1 auto;
-  min-width: 0;
   min-height: 44px;
   padding: 0 10px;
 }
@@ -394,11 +400,15 @@ html[data-app='mobile'] :focus:not(:focus-visible) {
   height: 3px;
   background: color-mix(in srgb, var(--text) 10%, transparent);
 }
+/* con `transform` y no con `width`: el ancho se animaba todo el rato mientras
+   suena, y cada paso era volver a maquetar */
 .m-mini-progress span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--accent);
-  transition: width 0.5s linear;
+  transform-origin: left center;
+  transition: transform 0.5s linear;
 }
 /* el asa: la barra se sube con el dedo para abrir el estudio */
 .m-mini-handle {
@@ -547,7 +557,8 @@ html[data-app='mobile'] :focus:not(:focus-visible) {
   height: 18px;
   margin: -9px 0 0 -9px;
   border-radius: 50%;
-  background: #fff;
+  /* del color del texto: blanco fijo no se veía en los temas claros */
+  background: var(--text);
   box-shadow: 0 2px 6px #0007;
   transition: transform 0.15s var(--ease-out);
   pointer-events: none;
@@ -642,9 +653,11 @@ html[data-app='mobile'] :focus:not(:focus-visible) {
   overflow: hidden;
   box-shadow: 0 18px 44px var(--shadow);
 }
+/* solo el encaje: el tamaño lo pone la regla de arriba. Con `width: 100%`
+   aquí, una carátula de verdad (un `img`, que es a la vez el hijo directo)
+   salía a todo el ancho y echaba los botones de abajo fuera de la pantalla;
+   la de adorno (un `span`) sí cabía */
 .m-full-art img {
-  width: 100%;
-  height: 100%;
   object-fit: cover;
 }
 .m-full-body {
@@ -2245,11 +2258,11 @@ html[data-app='mobile'] .outs-device .btn {
   padding: 0 14px;
 }
 .m-pick-actions {
+  flex-wrap: wrap;
   gap: 6px;
 }
 .m-pick-actions .m-chip-btn {
   flex: 1 1 auto;
-  min-width: 0;
   padding: 0 8px;
 }
 .m-chip-btn.m-danger {
@@ -2321,4 +2334,18 @@ html[data-app='mobile'] .outs-device .btn {
   font-size: calc(14.5px * var(--scale));
   line-height: 1.55;
   text-align: center;
+}
+
+/* la cola por tramos: ver las de antes o más de las de después */
+.m-queue-more {
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 20px;
+  color: var(--accent);
+  font-size: calc(14px * var(--scale));
+  font-weight: 600;
+  text-align: center;
+}
+.m-queue-more:active {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }

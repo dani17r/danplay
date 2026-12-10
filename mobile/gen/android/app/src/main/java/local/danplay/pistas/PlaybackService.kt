@@ -280,14 +280,21 @@ class PlaybackService : Service() {
       val dir = File(folder)
       val name = JSONObject(File(dir, "pista.json").readText()).optString("cover")
       val file = File(dir, name)
-      if (name.isEmpty() || !file.isFile) null else {
+      // solo la portada de la pista y de un tamaño razonable, como en Rust
+      // (`bundle::safe_cover`, `MAX_COVER`): el `pista.json` llega de fuera
+      val known = name == "portada.jpg" || name == "portada.png"
+      if (!known || !file.isFile || file.length() > 12_000_000L) null else {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
+        // por el lado más largo: una imagen de 500×60000 reducida solo por el
+        // ancho daba un mapa de bits de más de 100 MB
+        val side = maxOf(bounds.outWidth, bounds.outHeight)
         var scale = 1
-        while (bounds.outWidth / (scale * 2) >= 512) scale *= 2
+        while (side / (scale * 2) >= 512) scale *= 2
         BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = scale })
       }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
+      // también sin memoria (OutOfMemoryError no es una Exception)
       null
     }
     return cover
@@ -302,5 +309,25 @@ class AndroidBridge(private val context: Context) {
   @JavascriptInterface
   fun update(json: String) {
     PlaybackService.report(context, json)
+  }
+
+  /**
+   * Abre un enlace FUERA de la app (en su app o en el navegador): el de
+   * Telegram del autor, en «Acerca de». Dentro del WebView no se carga
+   * ninguna web de fuera (`lib.rs`, «solo la app»): tendría a mano estos
+   * puentes. Solo https y solo t.me, que es lo único que la app enlaza.
+   */
+  @JavascriptInterface
+  fun open(url: String): Boolean {
+    val uri = android.net.Uri.parse(url)
+    if (uri.scheme != "https" || uri.host != "t.me") return false
+    return try {
+      context.startActivity(
+        Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+      true
+    } catch (e: Exception) {
+      false
+    }
   }
 }
