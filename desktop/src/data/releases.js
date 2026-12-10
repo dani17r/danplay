@@ -22,7 +22,7 @@ import { compareVersions } from '../utils/version.js'
 export const RELEASES = [
   {
     version: '1.51.0',
-    date: '',
+    date: '2026-12-10',
     summary: 'La app del celular, más cómoda: en horizontal, elegir varias, ordenar y más gestos.',
     items: [
       'El celular en horizontal se ve entero: el estudio con todas sus pistas y el reproductor en dos columnas.',
