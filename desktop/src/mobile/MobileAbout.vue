@@ -6,7 +6,7 @@
  * Lo mismo que la página de la PC (AboutPage), a la medida del dedo.
  */
 import CopyButton from '../components/ui/CopyButton.vue'
-import { notifyCopied } from '../composables/useNotices.js'
+import { notify, notifyCopied } from '../composables/useNotices.js'
 import { AUTHOR, TERMS, TERMS_VERSION } from '../data/terms.js'
 import { phoneReleases, compareVersions } from '../data/releases.js'
 import { version } from '../../package.json'
@@ -15,6 +15,21 @@ import appIcon from './icon.png'
 // lo del celular: una versión que solo cambia la app de la PC no sale aquí
 const releases = phoneReleases()
 const isMine = (r) => compareVersions(r.version, version) === 0
+
+/**
+ * El enlace se abre fuera de la app (en Telegram o en el navegador): dentro
+ * de su WebView no se carga ninguna web de fuera. Sin el puente de Android
+ * (en la PC, en las pruebas), el enlace de siempre.
+ * @param {Event} e
+ */
+function openOutside(e) {
+  const open = /** @type {any} */ (window).DanPlayAndroid?.open
+  if (typeof open !== 'function') return
+  e.preventDefault()
+  if (!(/** @type {any} */ (window).DanPlayAndroid.open(AUTHOR.url))) {
+    notify('No se pudo abrir el enlace: cópialo con «copiar» y ábrelo en Telegram', 'info', 6)
+  }
+}
 </script>
 
 <template>
@@ -35,7 +50,9 @@ const isMine = (r) => compareVersions(r.version, version) === 0
       </p>
       <p>¿Quieres colaborar? Escríbele por Telegram:</p>
       <div class="m-about-contact">
-        <a :href="AUTHOR.url" target="_blank" rel="noopener">{{ AUTHOR.telegram }}</a>
+        <a :href="AUTHOR.url" target="_blank" rel="noopener" @click="openOutside">{{
+          AUTHOR.telegram
+        }}</a>
         <CopyButton
           :text="AUTHOR.url"
           what="el enlace"

@@ -29,6 +29,7 @@ vi.mock('../src/api.js', async (importOriginal) => {
 import MobileApp from '../src/mobile/MobileApp.vue'
 import MobileSongs from '../src/mobile/MobileSongs.vue'
 import MobilePlayer from '../src/mobile/MobilePlayer.vue'
+import MobileQueue from '../src/mobile/MobileQueue.vue'
 import MobileSettings from '../src/mobile/MobileSettings.vue'
 import StudyBar from '../src/components/StudyBar.vue'
 import StudyTimeline from '../src/components/StudyTimeline.vue'
@@ -347,6 +348,37 @@ describe('the phone music', () => {
     const [items, start] = held.playback.bridge.setQueue.mock.calls.at(-1)
     expect(items.map((s) => s.title)).toEqual(['Coro Uno', 'Coro Dos'])
     expect(start).toBe(-12)
+    w.unmount()
+  })
+
+  // La lista entera (miles: unos MB de JSON) se pedía otra vez en cada tecla.
+  it('searching filters the list already brought, without asking for it again', async () => {
+    vi.useFakeTimers()
+    const w = mount(MobileApp, { attachTo: document.body })
+    await flushPromises()
+    await openPhone(w)
+    const asked = held.api.phoneSongs.mock.calls.length
+    await w.find('[aria-label="Buscar"]').trigger('click')
+    await w.find('.m-search input').setValue('córo dos')
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(w.findAll('.m-song-title').map((t) => t.text())).toEqual(['Coro Dos'])
+    await w.find('.m-search input').setValue('alguien')
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(w.findAll('.m-song-title').map((t) => t.text())).toEqual(['Otra'])
+    expect(held.api.phoneSongs.mock.calls.length).toBe(asked)
+    // «Buscar música nueva» sí la vuelve a traer
+    await w.find('.m-search input').setValue('')
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    await w.find('.m-list-head [aria-label^="Opciones de"]').trigger('click')
+    const again = menu.value.items.find((i) => i.label === 'Buscar música nueva')
+    closeMenu()
+    await again.action()
+    await flushPromises()
+    expect(held.api.phoneSongs.mock.calls.length).toBeGreaterThan(asked)
+    vi.useRealTimers()
     w.unmount()
   })
 
@@ -1150,6 +1182,40 @@ describe('covers on the phone', () => {
     w = playing(null)
     await flushPromises()
     expect(w.find('.m-full-art img').exists()).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('the queue of the phone player', () => {
+  // Iba dentro del reproductor, que se repinta cuatro veces por segundo, y
+  // pintaba todas sus filas: con «Tocar todo» en la música del teléfono, miles.
+  it('shows a stretch around what is playing, and more on request', async () => {
+    const queue = Array.from({ length: 500 }, (_, k) =>
+      song(k + 1, { title: 'Canción ' + (k + 1) })
+    )
+    const w = mount(MobileQueue, {
+      props: { queue, currentId: 300, playing: true, origin: 'Mis pistas' },
+      attachTo: document.body
+    })
+    const titles = () => w.findAll('.m-queue-title').map((t) => t.text())
+    expect(w.find('.m-queue-head').text()).toContain('500 canciones · Mis pistas')
+    expect(titles()).toHaveLength(120)
+    expect(titles()[0]).toBe('Canción 280')
+    expect(w.find('.m-queue-row.now').text()).toContain('Canción 300')
+    // cada fila lleva su número de la cola, no el del trozo
+    expect(w.findAll('.m-queue-n')[0].text()).toBe('280')
+    const [before, after] = w.findAll('.m-queue-more')
+    expect(before.text()).toContain('200 de antes')
+    expect(after.text()).toContain('quedan 101')
+    await after.trigger('click')
+    expect(titles()).toHaveLength(221)
+    expect(w.findAll('.m-queue-more')).toHaveLength(1)
+    await w.findAll('.m-queue-row')[3].trigger('click')
+    expect(w.emitted('jump')).toEqual([[283]])
+    // la que suena se va lejos (aleatorio): la cola la sigue
+    await w.setProps({ currentId: 20 })
+    expect(titles()[0]).toBe('Canción 1')
+    expect(w.find('.m-queue-row.now').text()).toContain('Canción 20')
     w.unmount()
   })
 })

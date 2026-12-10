@@ -17,6 +17,8 @@
  * Las filas se pintan por tramos: las primeras, y más según se baja. Con la
  * música del teléfono hay miles de canciones, y pintarlas todas de golpe (cada
  * una con su carátula y sus botones) dejaba la lista parada varios segundos.
+ * Y cada fila recuerda cómo quedó (`v-memo`): un toque (elegir, sonar,
+ * pausar) repasa solo las que cambian, no las miles ya pintadas.
  */
 import { ref, computed, watch, nextTick, onMounted, onUnmounted, useTemplateRef } from 'vue'
 import Icon from '../components/Icon.vue'
@@ -36,7 +38,9 @@ const props = defineProps({
   picking: Boolean,
   /** los ids de las elegidas */
   picked: { type: Array, default: () => [] },
-  label: { type: String, default: 'Canciones' }
+  label: { type: String, default: 'Canciones' },
+  /** cambia cuando la lista es OTRA (otra vista, otra búsqueda, otro orden) */
+  resetKey: { type: String, default: '' }
 })
 const emit = defineEmits(['select', 'play', 'menu', 'study', 'lyrics', 'move', 'remove', 'pick'])
 
@@ -76,9 +80,11 @@ onMounted(() => {
   )
 })
 onUnmounted(() => watcher?.disconnect())
-// otra lista (otra vista, otra búsqueda): otra vez desde arriba
+// otra lista (otra vista, otra búsqueda, otro orden): otra vez desde arriba.
+// No al cambiar `songs` sin más: marcar una favorita pone una lista nueva, y
+// las filas de abajo desaparecerían bajo el dedo.
 watch(
-  () => props.label,
+  () => props.label + '|' + props.resetKey,
   () => {
     if (limit.value !== Infinity) limit.value = STEP
   }
@@ -188,6 +194,17 @@ function sub(c) {
       v-for="(c, i) in shown"
       :id="'m-song-' + c.id"
       :key="c.id"
+      v-memo="[
+        c,
+        selectedId === c.id,
+        playingId === c.id,
+        playing && playingId === c.id,
+        editing,
+        picking,
+        picking && isPicked(c),
+        editing && i,
+        editing && i === songs.length - 1
+      ]"
       class="m-song-item"
       :class="{
         sel: selectedId === c.id && !editing && !picking,
