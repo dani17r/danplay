@@ -3,6 +3,56 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.51.0 — en preparación
+
+Lo que cambió después de la 1.50.0: la app del celular, repasada entera.
+
+### Nuevo
+
+- **El celular en horizontal** (el teléfono tumbado en el atril). Con 360 px
+  de alto la cabecera y el reproductor se comían media pantalla: la lista
+  enseñaba tres canciones, el estudio una pista de seis y el reproductor
+  entero quedaba cortado. Ahora lo fijo es más bajo, el reproductor entero va
+  en dos columnas (la carátula a un lado y los mandos al otro), la barra del
+  estudio va en una fila y los carriles se ajustan al alto que queda.
+- **Elegir varias canciones** (en el ⋮ de la lista o de una canción): un
+  toque marca cada una, «Todas» las marca de golpe, y van de una vez a una
+  lista, a favoritas o fuera. Para armar la lista del domingo sin ir canción
+  por canción.
+- **Ordenar la lista** por título, artista, lo más reciente, tono, tempo o
+  duración (Mis pistas, Favoritas y la música del teléfono; una lista lleva
+  su orden a mano). Se recuerda, y la cola sigue ese orden.
+- **«Tocar todo» y el aleatorio en todas las vistas**, no solo en las listas.
+- **Deslizar la barra del reproductor a un lado** pasa a la canción siguiente
+  o vuelve a la anterior (hacia arriba sigue abriendo el estudio).
+- **«Quitar del reproductor»** en su ⋮: se queda sin nada sonando, como la X
+  del escritorio.
+
+### Cambiado
+
+- **Las novedades del celular son las del celular.** «Acerca de» enseñaba las
+  de la PC (la sesión de YouTube, Ctrl+Z en el chat…), que allí no existen.
+- **La música del teléfono se pinta por tramos** (120 canciones, y más según
+  se baja): con miles, pintarlas todas de golpe dejaba la lista parada.
+- **«Carpetas» y «Buscar música nueva»** pasan al ⋮ de la música del
+  teléfono, que ahora también lleva «Tocar todo», el aleatorio y el orden.
+
+### Arreglado
+
+- **Pantallas de 320 px:** «Letra» se salía de la fila de la canción elegida,
+  e «Ir con un toque» quedaba cortado en el estudio. Los tres botones de la
+  onda van en una línea que se desliza, y no partidos en tres renglones.
+- **«Atrás» con la cola abierta** cerraba el reproductor entero; ahora cierra
+  la cola.
+- **«Ir a…» desde el reproductor** lleva hasta la canción que suena: en una
+  lista larga quedaba elegida, pero fuera de la vista.
+- **Una lista vacía** no dejaba cambiarle el nombre ni borrarla: su cabecera
+  solo salía con canciones.
+- **La ficha sin letra ni acordes** salía vacía; ahora dice por qué y cómo
+  traerlos de la PC.
+- **«Doble toque en una canción para ponerla»** se decía también con «Un
+  toque pone la canción» encendido.
+
 ## 1.50.0 — 2026-12-09
 
 Lo que cambió después de la 1.49.1: lo que pediste tras probar el chat con la
