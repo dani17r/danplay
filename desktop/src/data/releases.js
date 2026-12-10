@@ -22,7 +22,7 @@ import { compareVersions } from '../utils/version.js'
 export const RELEASES = [
   {
     version: '1.51.1',
-    date: '',
+    date: '2026-12-10',
     summary: 'La app del celular, más segura y más rápida.',
     items: [
       'La app del celular busca sin releer el disco y trae la música del teléfono una sola vez.',

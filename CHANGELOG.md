@@ -3,7 +3,7 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## 1.51.1 — en preparación
+## 1.51.1 — 2026-12-10
 
 Lo que cambió después de la 1.51.0: un repaso de seguridad, rendimiento y
 diseño de la app del celular.
