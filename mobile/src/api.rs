@@ -399,6 +399,8 @@ mod tests {
         assert_eq!(LISTINGS.get() - before, 1);
         assert_eq!((&found["total"], &found["count"]), (&json!(1), &json!(1)));
         assert_eq!(found["songs"][0]["id"], json!(id));
+        // cuándo se trajo: con eso la lista se ordena por «lo más reciente»
+        assert!(found["songs"][0]["added"].as_u64().is_some_and(|t| t > 0));
         let none = handle(&lib, "GET", "/api/search?q=otra", None).expect("busca");
         assert_eq!((&none["total"], &none["count"]), (&json!(1), &json!(0)));
         assert_eq!(none["songs"], json!([]));

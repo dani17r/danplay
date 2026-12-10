@@ -12,8 +12,13 @@
  * siempre manda `dblclick` al tocar, y por eso en 1.26 no sonaba nada.
  *
  * Con `editing` (ordenar una lista) cada fila lleva subir, bajar y quitar.
+ * Con `picking` (elegir varias) un toque marca o desmarca la canción.
+ *
+ * Las filas se pintan por tramos: las primeras, y más según se baja. Con la
+ * música del teléfono hay miles de canciones, y pintarlas todas de golpe (cada
+ * una con su carátula y sus botones) dejaba la lista parada varios segundos.
  */
-import { onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, useTemplateRef } from 'vue'
 import Icon from '../components/Icon.vue'
 import CoverArt from '../components/ui/CoverArt.vue'
 import { formatDuration } from '../utils/format.js'
@@ -27,9 +32,73 @@ const props = defineProps({
   /** un toque pone la canción (si no, la elige y el doble toque la pone) */
   tapPlays: Boolean,
   editing: Boolean,
+  /** se están eligiendo varias: un toque marca la canción */
+  picking: Boolean,
+  /** los ids de las elegidas */
+  picked: { type: Array, default: () => [] },
   label: { type: String, default: 'Canciones' }
 })
-const emit = defineEmits(['select', 'play', 'menu', 'study', 'lyrics', 'move', 'remove'])
+const emit = defineEmits(['select', 'play', 'menu', 'study', 'lyrics', 'move', 'remove', 'pick'])
+
+// ------------------------------------------------------- por tramos
+/** Cuántas filas se pintan de entrada y cuántas más cada vez que se llega abajo. */
+const STEP = 120
+const limit = ref(STEP)
+const shown = computed(() =>
+  props.songs.length > limit.value ? props.songs.slice(0, limit.value) : props.songs
+)
+const more = useTemplateRef('more')
+/** @type {IntersectionObserver | null} */
+let watcher = null
+function grow() {
+  if (limit.value < props.songs.length) limit.value += STEP
+}
+onMounted(() => {
+  // sin observador (un WebView muy viejo, las pruebas): todas, como antes
+  if (typeof IntersectionObserver !== 'function') {
+    limit.value = Infinity
+    return
+  }
+  watcher = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) grow()
+    },
+    // antes de llegar: que al bajar deprisa no se vea el final
+    { rootMargin: '600px 0px' }
+  )
+  watch(
+    more,
+    (el, old) => {
+      if (old) watcher?.unobserve(old)
+      if (el) watcher?.observe(el)
+    },
+    { immediate: true }
+  )
+})
+onUnmounted(() => watcher?.disconnect())
+// otra lista (otra vista, otra búsqueda): otra vez desde arriba
+watch(
+  () => props.label,
+  () => {
+    if (limit.value !== Infinity) limit.value = STEP
+  }
+)
+
+/**
+ * Lleva la lista hasta esa canción (la que suena, al volver a su lista),
+ * pintando antes las filas que falten.
+ * @param {number} id
+ */
+async function reveal(id) {
+  const i = props.songs.findIndex((c) => c.id === id)
+  if (i < 0) return
+  if (i >= limit.value) limit.value = i + STEP
+  await nextTick()
+  document.getElementById('m-song-' + id)?.scrollIntoView?.({ block: 'center' })
+}
+defineExpose({ reveal })
+
+const isPicked = (c) => props.picked.includes(c.id)
 
 const DOUBLE_MS = 330
 const HOLD_MS = 480
@@ -44,6 +113,7 @@ function tap(song) {
     return
   }
   if (props.editing) return
+  if (props.picking) return emit('pick', song)
   const now = Date.now()
   const double = lastTap.id === song.id && now - lastTap.t < DOUBLE_MS
   lastTap = double ? { id: null, t: 0 } : { id: song.id, t: now }
@@ -62,13 +132,14 @@ function coverTap(song) {
     held = false
     return
   }
+  if (props.picking) return emit('pick', song)
   if (!props.editing) emit('play', song)
 }
 
 // mantener pulsado: las opciones (el WebView también manda `contextmenu`,
 // pero no en todos los teléfonos, y a veces después de soltar)
 function down(song, e) {
-  if (props.editing) return
+  if (props.editing || props.picking) return
   clearTimeout(hold)
   held = false
   startXY = [e.clientX, e.clientY]
@@ -89,7 +160,7 @@ function up() {
   startXY = null
 }
 function context(song, e) {
-  if (held || props.editing) return
+  if (held || props.editing || props.picking) return
   clearTimeout(hold)
   held = true
   emit('menu', e, song)
@@ -112,12 +183,17 @@ function sub(c) {
 </script>
 
 <template>
-  <ul class="m-songs" :aria-label="label">
+  <ul class="m-songs" :class="{ 'm-picking': picking }" :aria-label="label">
     <li
-      v-for="(c, i) in songs"
+      v-for="(c, i) in shown"
+      :id="'m-song-' + c.id"
       :key="c.id"
       class="m-song-item"
-      :class="{ sel: selectedId === c.id && !editing, now: playingId === c.id }"
+      :class="{
+        sel: selectedId === c.id && !editing && !picking,
+        now: playingId === c.id,
+        picked: picking && isPicked(c)
+      }"
     >
       <!-- la fila entera es la zona de toque; los botones de dentro paran el suyo -->
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
@@ -141,7 +217,7 @@ function sub(c) {
           @click.stop="coverTap(c)"
         >
           <CoverArt :id="coverId(c)" :size="96" :icon-size="20" :alt="''" />
-          <span v-if="!editing" class="m-song-cover-veil" aria-hidden="true">
+          <span v-if="!editing && !picking" class="m-song-cover-veil" aria-hidden="true">
             <span v-if="playingId === c.id && playing" class="m-eq"><i></i><i></i><i></i></span>
             <Icon v-else :n="playingId === c.id ? 'pause' : 'play'" :t="18" />
           </span>
@@ -180,6 +256,18 @@ function sub(c) {
             <Icon n="close" :t="18" />
           </button>
         </template>
+        <!-- eligiendo varias: la casilla (la fila entera es la que se toca) -->
+        <span
+          v-else-if="picking"
+          class="m-song-pick"
+          role="checkbox"
+          :aria-checked="isPicked(c) ? 'true' : 'false'"
+          :aria-label="'Elegir ' + (c.title || c.file)"
+        >
+          <span class="pick-box" :class="{ on: isPicked(c) }" aria-hidden="true">
+            <Icon v-if="isPicked(c)" n="check" :t="12" :weight="2.6" />
+          </span>
+        </span>
         <button
           v-else
           type="button"
@@ -191,7 +279,7 @@ function sub(c) {
         </button>
       </div>
       <transition name="m-expand">
-        <div v-if="selectedId === c.id && !editing" class="m-song-actions">
+        <div v-if="selectedId === c.id && !editing && !picking" class="m-song-actions">
           <button type="button" class="m-chip-btn m-primary" @click="emit('play', c)">
             <Icon :n="playingId === c.id && playing ? 'pause' : 'play'" :t="16" />
             {{ playingId === c.id && playing ? 'Pausar' : 'Reproducir' }}
@@ -209,6 +297,10 @@ function sub(c) {
           </button>
         </div>
       </transition>
+    </li>
+    <!-- al llegar aquí se pintan más filas -->
+    <li v-if="songs.length > shown.length" ref="more" class="m-songs-more" aria-hidden="true">
+      {{ songs.length - shown.length }} más…
     </li>
   </ul>
 </template>

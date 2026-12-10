@@ -4,7 +4,8 @@
  *
  * Abajo, una barra baja con lo justo (la carátula, el título, sonar y la
  * siguiente) que deja sitio a la lista. Deslizándola hacia arriba se abre el
- * modo estudio (lo más usado al ensayar); con un toque, el reproductor
+ * modo estudio (lo más usado al ensayar); hacia un lado, pasa a la canción
+ * siguiente o a la anterior; con un toque, el reproductor
  * entero, a pantalla completa y con todo grande: la carátula, la barra de
  * tiempo para el dedo, los botones de siempre y, debajo, el estudio, la
  * letra y la cola. Se cierra con la flecha, con «atrás» o deslizándolo hacia
@@ -26,6 +27,7 @@ import Icon from '../components/Icon.vue'
 import CoverArt from '../components/ui/CoverArt.vue'
 import SliderField from '../components/ui/SliderField.vue'
 import { pctText } from '../utils/num.js'
+import { tapPlays } from './prefs.js'
 
 const props = defineProps({
   study: Boolean,
@@ -75,36 +77,54 @@ function open() {
   if (track.value) emit('update:full', true)
 }
 
-// ---------------------------------- deslizar la barra hacia arriba: estudio
+// ------------- deslizar la barra: hacia arriba, el estudio; a un lado, otra canción
 const LIFT_OPENS = 44
+/** Cuánto hay que llevarla a un lado para cambiar de canción. */
+const SLIDE_SKIPS = 64
 const lift = ref(0)
+const slide = ref(0)
 let gesture = null
 let swallowClick = false
 function liftDown(e) {
   if (!track.value) return
-  gesture = { x: e.clientX, y: e.clientY, t: Date.now(), vertical: false }
+  gesture = { x: e.clientX, y: e.clientY, t: Date.now(), vertical: false, sideways: false }
 }
 function liftMove(e) {
   if (!gesture) return
   const dx = e.clientX - gesture.x
   const dy = e.clientY - gesture.y
-  if (!gesture.vertical && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
-    gesture.vertical = true
+  if (!gesture.vertical && !gesture.sideways && Math.max(Math.abs(dx), Math.abs(dy)) > 8) {
+    if (Math.abs(dy) > Math.abs(dx)) gesture.vertical = true
+    else gesture.sideways = true
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
   if (gesture.vertical) lift.value = Math.max(-90, Math.min(0, dy))
+  if (gesture.sideways) slide.value = Math.max(-140, Math.min(140, dx))
 }
 function liftUp() {
   if (!gesture) return
-  const { vertical, t } = gesture
+  const { vertical, sideways, t } = gesture
   const went = -lift.value
+  const across = slide.value
   gesture = null
   lift.value = 0
-  if (!vertical) return
+  slide.value = 0
+  if (!vertical && !sideways) return
   // lo que fue un arrastre no cuenta además como toque
   swallowClick = true
   setTimeout(() => (swallowClick = false), 400)
-  const fast = went / Math.max(1, Date.now() - t) > 0.5
+  const ms = Math.max(1, Date.now() - t)
+  if (sideways) {
+    const fast = Math.abs(across) / ms > 0.5
+    if (Math.abs(across) > SLIDE_SKIPS || (fast && Math.abs(across) > 24)) {
+      navigator.vibrate?.(10)
+      // hacia la izquierda entra la siguiente, como al pasar una página
+      if (across < 0) player.next()
+      else player.previous()
+    }
+    return
+  }
+  const fast = went / ms > 0.5
   if (went > LIFT_OPENS || (fast && went > 20)) {
     navigator.vibrate?.(10)
     emit('toggleStudy')
@@ -115,8 +135,34 @@ function tapBar() {
   open()
 }
 const liftStyle = computed(() =>
-  lift.value ? { transform: `translateY(${lift.value * 0.35}px)`, transition: 'none' } : {}
+  lift.value
+    ? { transform: `translateY(${lift.value * 0.35}px)`, transition: 'none' }
+    : slide.value
+      ? {
+          transform: `translateX(${slide.value * 0.6}px)`,
+          opacity: String(1 - Math.min(0.6, Math.abs(slide.value) / 220)),
+          transition: 'none'
+        }
+      : {}
 )
+/** Lo que pasará al soltar la barra llevada a un lado ('' si aún no llega). */
+const slideHint = computed(() =>
+  Math.abs(slide.value) > SLIDE_SKIPS ? (slide.value < 0 ? 'next' : 'previous') : ''
+)
+
+/** «Atrás»: cierra la cola si está abierta (y lo dice). */
+function back() {
+  if (!showQueue.value) return false
+  showQueue.value = false
+  return true
+}
+defineExpose({ back })
+
+/** Quita lo que suena y vacía la cola: el reproductor se queda sin nada. */
+function unload() {
+  close()
+  player.setQueue([])
+}
 watch(track, (t) => {
   if (!t) close()
 })
@@ -200,7 +246,9 @@ function more(e) {
           close()
           emit('goToOrigin')
         }
-      }
+      },
+      { separator: true },
+      { label: 'Quitar del reproductor', icon: 'close', action: unload }
     ],
     track.value?.title || 'Reproductor'
   )
@@ -239,6 +287,11 @@ function lyricsNow() {
         <Icon n="academic" :t="16" />
         {{ -lift > LIFT_OPENS ? 'Suelta para abrir el estudio' : 'Sube para el modo estudio' }}
       </div>
+      <!-- llevada a un lado: qué canción entra al soltar -->
+      <div v-if="slideHint" class="m-slide-hint" :class="slideHint" aria-hidden="true">
+        <Icon :n="slideHint" :t="18" />
+        {{ slideHint === 'next' ? 'Siguiente' : 'Anterior' }}
+      </div>
       <div class="m-mini" :style="liftStyle">
         <button
           type="button"
@@ -246,7 +299,9 @@ function lyricsNow() {
           :disabled="!track"
           :aria-label="
             track
-              ? 'Abrir el reproductor: ' + track.title + '. Desliza hacia arriba para el estudio'
+              ? 'Abrir el reproductor: ' +
+                track.title +
+                '. Desliza hacia arriba para el estudio, o a un lado para cambiar de canción'
               : 'Nada sonando'
           "
           @click="tapBar"
@@ -259,7 +314,11 @@ function lyricsNow() {
           <span class="m-mini-text">
             <span class="m-mini-title">{{ track?.title || 'Nada sonando' }}</span>
             <span class="m-mini-sub">{{
-              track ? track.artist || '—' : 'Doble toque en una canción para ponerla'
+              track
+                ? track.artist || '—'
+                : tapPlays
+                  ? 'Toca una canción para ponerla'
+                  : 'Doble toque en una canción para ponerla'
             }}</span>
           </span>
         </button>
