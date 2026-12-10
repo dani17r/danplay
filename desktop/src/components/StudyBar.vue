@@ -350,8 +350,18 @@ const laneHeight = computed(() => {
   // los carriles llenan lo que deja el panel, ni más (y el resto del estudio
   // se quedaba sin sitio) ni menos (y sobraba media pantalla)
   if (!isMobileApp && waveRoom.value != null) return fittedLane(n, waveRoom.value)
-  const room = isMobileApp ? 460 : big.value ? 520 : 340
-  return Math.max(isMobileApp ? 26 : LANE_MIN, Math.min(base, Math.floor(room / n)))
+  // en el celular tumbado (poco alto) los carriles se ajustan a lo que queda
+  // entre la cabecera y el reproductor: con los 42 px de siempre se veía una
+  // pista de seis
+  const low = isMobileApp && windowHeight.value > 0 && windowHeight.value < 520
+  const room = low
+    ? clamp(windowHeight.value - 236, 110, 460)
+    : isMobileApp
+      ? 460
+      : big.value
+        ? 520
+        : 340
+  return Math.max(low ? 22 : isMobileApp ? 26 : LANE_MIN, Math.min(base, Math.floor(room / n)))
 })
 /** El alto de la onda de la canción (sin pistas): en grande, lo que deje el panel. */
 const waveHeight = computed(() => {
