@@ -160,8 +160,15 @@ impl Library {
             .filter_map(|p| fs::metadata(&p.path).ok())
             .map(|md| md.len())
             .sum();
+        // cuándo se trajo (la fecha de su carpeta): para ordenar por recientes
+        let added = fs::metadata(&folder)
+            .and_then(|md| md.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
         let mut song = json!({
             "id": id,
+            "added": added,
             "title": text(&s, "title"),
             "artist": text(&s, "artist"),
             "album": text(&s, "album"),

@@ -319,13 +319,16 @@ html[data-app='mobile'] :focus:not(:focus-visible) {
 .m-song-more {
   color: var(--muted);
 }
+/* cada botón, del ancho de lo que dice y repartiendo lo que sobre: en tres
+   columnas fijas, en 320 px «Letra» se salía de la pantalla */
 .m-song-actions {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr;
-  gap: 8px;
+  display: flex;
+  gap: 6px;
   padding: 0 var(--m-pad) 14px;
 }
 .m-song-actions .m-chip-btn {
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 44px;
   padding: 0 10px;
 }
@@ -2015,4 +2018,307 @@ html[data-app='mobile'] .outs-device .btn {
 .m-folders-count {
   color: var(--muted);
   font-size: calc(13px * var(--scale));
+}
+
+/* ======================================================================
+   Pantallas estrechas (320 a 350 px de ancho)
+   Los botones de la canción elegida y los de la onda no cabían: el tercero
+   se salía de la pantalla. */
+@media (max-width: 350px) {
+  .m-song-actions .m-chip-btn {
+    gap: 5px;
+    padding: 0 6px;
+    font-size: calc(13.5px * var(--scale));
+  }
+  .m-top-title strong {
+    font-size: calc(16.5px * var(--scale));
+  }
+}
+/* «Varios tramos», el candado e «Ir con un toque»: en una sola línea que se
+   desliza con el dedo (partidos en tres renglones ocupaban el alto de dos
+   pistas, y en 320 px el último quedaba cortado sin poder llegar a él) */
+.m-app .tl-tools {
+  flex-wrap: nowrap;
+  margin-right: calc(-1 * var(--m-pad));
+  padding-right: var(--m-pad);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.m-app .tl-tools::-webkit-scrollbar {
+  display: none;
+}
+.m-app .tl-tool {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ======================================================================
+   En horizontal (el teléfono tumbado en el atril)
+   Sobra ancho y falta alto: en 360 px de alto la cabecera y el reproductor
+   se comían media pantalla (la lista enseñaba tres canciones y el estudio,
+   una pista), y el reproductor entero quedaba cortado por abajo. Todo lo
+   fijo se hace más bajo, el reproductor entero pasa a dos columnas y la
+   barra del estudio va en una sola fila. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .m-app,
+  .m-app.m-studying {
+    --player-h: 58px;
+  }
+  .m-top {
+    height: 48px;
+  }
+  .m-top-title {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .m-top-title strong {
+    flex: 0 1 auto;
+  }
+  .m-search {
+    padding: 6px 12px;
+  }
+  .m-list-head {
+    padding: 8px var(--m-pad) 4px;
+  }
+  .m-song {
+    min-height: 54px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .m-song-cover,
+  .m-mini-cover {
+    width: 40px;
+    height: 40px;
+    border-radius: 7px;
+  }
+  .m-play-mini {
+    width: 42px;
+    height: 42px;
+  }
+
+  /* la barra del estudio: los botones y la barra de tiempo, en una fila */
+  .m-player-study {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .m-player-study .m-transport-study {
+    order: 1;
+    flex: none;
+    gap: 2px;
+  }
+  .m-player-study .m-seek-row {
+    order: 2;
+    flex: 1;
+    min-width: 0;
+  }
+  .m-player-study .m-play {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* el reproductor entero: la carátula a un lado y los mandos al otro */
+  .m-full {
+    display: grid;
+    grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+    grid-template-rows: 100%;
+    overflow: hidden;
+  }
+  .m-full-grab {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .m-full-from {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .m-full-art {
+    flex: 1;
+    min-height: 0;
+    align-items: center;
+    padding: 6px 18px 16px;
+  }
+  .m-full-art > * {
+    width: min(100%, calc(100vh - 96px));
+    height: auto;
+  }
+  .m-full-body {
+    max-width: none;
+    gap: 2px;
+    padding: 6px 22px 12px 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .m-full-titles {
+    margin-top: 2px;
+  }
+  .m-full-title {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    font-size: calc(19px * var(--scale));
+  }
+  .m-full-artist {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    margin-top: 2px;
+  }
+  .m-seek-big {
+    height: 36px;
+    margin-top: 0;
+  }
+  .m-big {
+    height: 48px;
+  }
+  .m-play-big {
+    width: 58px;
+    height: 58px;
+  }
+  .m-volume,
+  .m-modes {
+    margin-top: 2px;
+  }
+  .m-tiles {
+    margin-top: 6px;
+  }
+  .m-tile {
+    flex-direction: row;
+    gap: 8px;
+    min-height: 48px;
+  }
+  .m-queue {
+    inset: 0 0 0 36%;
+    border-radius: 20px 0 0 0;
+  }
+  .m-queue-row {
+    min-height: 50px;
+  }
+
+  /* el estudio: la cabecera en una línea y sin la nota de ayuda */
+  .m-app .study,
+  .m-app .study.with-lanes,
+  .m-app .study.big {
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+  .m-app .study-head {
+    padding: 4px 8px 4px var(--m-pad);
+  }
+  .m-app .study-kicker {
+    display: none;
+  }
+  .m-app .study-head-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .m-app .study-head-title {
+    flex: 0 1 auto;
+  }
+  .m-app .study-head .btn.study-head-icon {
+    width: 38px;
+    min-height: 38px;
+  }
+  .m-app .study-stems .btn,
+  .m-app .tl-tool {
+    min-height: 36px;
+  }
+  .m-app .tl-tools {
+    margin-bottom: 4px;
+  }
+  .m-app .study-hint {
+    display: none;
+  }
+}
+
+/* ======================================================================
+   Elegir varias canciones, el orden y la cabecera de cada lista */
+.m-top-pick {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.m-pick-all {
+  min-height: 38px;
+  margin-right: 6px;
+  padding: 0 14px;
+}
+.m-pick-actions {
+  gap: 6px;
+}
+.m-pick-actions .m-chip-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px;
+}
+.m-chip-btn.m-danger {
+  color: var(--red);
+}
+/* la casilla de cada fila, donde iba el ⋮ */
+.m-song-pick {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--m-touch);
+  height: var(--m-touch);
+}
+.m-song-pick .pick-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.m-song-item.picked {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+/* el aleatorio de la cabecera: un botón redondo con su borde, junto a «Tocar» */
+.m-round-line {
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  border: 1px solid var(--border2);
+  border-radius: 50%;
+  background: var(--panel2);
+}
+/* la fila que avisa de que quedan más canciones por pintar */
+.m-songs-more {
+  padding: 18px var(--m-pad);
+  color: var(--muted2);
+  font-size: calc(13px * var(--scale));
+  text-align: center;
+}
+/* la barra del reproductor llevada a un lado: qué entra al soltar */
+.m-slide-hint {
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: calc(13.5px * var(--scale));
+  font-weight: 600;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.m-slide-hint.next {
+  right: 18px;
+  flex-direction: row-reverse;
+}
+.m-slide-hint.previous {
+  left: 18px;
+}
+@media (max-width: 350px) {
+  .m-pick-actions .m-chip-btn {
+    gap: 5px;
+    font-size: calc(13.5px * var(--scale));
+  }
+}
+
+/* la ficha sin letra ni acordes */
+.m-no-lyrics {
+  margin: 28px var(--m-pad);
+  color: var(--muted);
+  font-size: calc(14.5px * var(--scale));
+  line-height: 1.55;
+  text-align: center;
 }

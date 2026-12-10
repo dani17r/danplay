@@ -622,6 +622,8 @@ pub fn to_json(s: &Song) -> Value {
         "playlists": [],
         "phone": true,
         "existe": true,
+        // cuándo cambió el archivo: para ordenar por lo más reciente
+        "added": s.mtime,
     })
 }
 

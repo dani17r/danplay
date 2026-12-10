@@ -1,16 +1,19 @@
 <script setup>
 /**
  * «Acerca de DanPlay» en el celular: quién lo hizo (Daniel Rangel) y cómo
- * escribirle para colaborar, las novedades de cada versión y los términos.
+ * escribirle para colaborar, las novedades de cada versión (las del celular:
+ * `phoneReleases`) y los términos.
  * Lo mismo que la página de la PC (AboutPage), a la medida del dedo.
  */
 import CopyButton from '../components/ui/CopyButton.vue'
 import { notifyCopied } from '../composables/useNotices.js'
 import { AUTHOR, TERMS, TERMS_VERSION } from '../data/terms.js'
-import { RELEASES, compareVersions } from '../data/releases.js'
+import { phoneReleases, compareVersions } from '../data/releases.js'
 import { version } from '../../package.json'
 import appIcon from './icon.png'
 
+// lo del celular: una versión que solo cambia la app de la PC no sale aquí
+const releases = phoneReleases()
 const isMine = (r) => compareVersions(r.version, version) === 0
 </script>
 
@@ -45,7 +48,7 @@ const isMine = (r) => compareVersions(r.version, version) === 0
     </section>
 
     <h3 class="m-about-title">Novedades</h3>
-    <article v-for="r in RELEASES" :key="r.version" class="m-release" :class="{ mine: isMine(r) }">
+    <article v-for="r in releases" :key="r.version" class="m-release" :class="{ mine: isMine(r) }">
       <header>
         <b>{{ r.version }}</b>
         <span v-if="isMine(r)">tu versión</span>

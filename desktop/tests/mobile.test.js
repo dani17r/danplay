@@ -46,6 +46,14 @@ const { menu } = useContextMenu()
 const { dialog } = useDialog()
 const labels = () => menu.value.items.filter((i) => !i.separator).map((i) => i.label)
 const rowOf = (w, title) => w.findAll('.m-song').find((r) => r.text().includes(title))
+/** «Carpetas con música…», en el ⋮ de la cabecera de la música del teléfono. */
+async function openFolders(w) {
+  await w.find('.m-list-head [aria-label^="Opciones de"]').trigger('click')
+  const item = menu.value.items.find((i) => i.label === 'Carpetas con música…')
+  closeMenu()
+  item.action()
+  await flushPromises()
+}
 // jsdom no trae PointerEvent y test-utils no deja poner coordenadas: un
 // MouseEvent con ese nombre lleva las dos cosas
 async function pointer(wrapper, type, x = 0, y = 0) {
@@ -98,6 +106,7 @@ describe('the phone app', () => {
       'Letra y acordes',
       'Añadir a una lista',
       'Marcar como favorita',
+      'Elegir varias',
       'Quitar del celular…'
     ])
     // quitarla pregunta antes, y luego ya no está
@@ -129,7 +138,8 @@ describe('the phone app', () => {
     await flushPromises()
     expect(held.playback.bridge.setQueue).toHaveBeenCalledTimes(1)
     const [items, start, origin] = held.playback.bridge.setQueue.mock.calls[0]
-    expect(items.map((t) => t.id)).toEqual([1, 2])
+    // la cola, como se ve la lista: por título
+    expect(items.map((t) => t.id)).toEqual([2, 1])
     expect(start).toBe(1)
     expect(origin).toMatchObject({ kind: 'all', label: 'Mis pistas' })
     expect(w.find('.m-player').text()).toContain('Mi Gozo')
@@ -374,10 +384,7 @@ describe('the phone music', () => {
     const w = mount(MobileApp, { attachTo: document.body })
     await flushPromises()
     await openPhone(w)
-    await w
-      .findAll('button')
-      .find((b) => b.text().includes('Carpetas'))
-      .trigger('click')
+    await openFolders(w)
     await flushPromises()
     expect(held.api.phoneMedia).toHaveBeenCalledWith(media)
     expect(held.api.phoneMedia.mock.invocationCallOrder[0]).toBeLessThan(
@@ -400,10 +407,7 @@ describe('the phone music', () => {
     const w = mount(MobileApp, { attachTo: document.body })
     await flushPromises()
     await openPhone(w)
-    await w
-      .findAll('button')
-      .find((b) => b.text().includes('Carpetas'))
-      .trigger('click')
+    await openFolders(w)
     await flushPromises()
     expect(document.querySelector('.m-folders')).not.toBeNull()
     expect(window.__danplayBack()).toBe(true)
@@ -422,10 +426,7 @@ describe('the phone music', () => {
     const w = mount(MobileApp, { attachTo: document.body })
     await flushPromises()
     await openPhone(w)
-    await w
-      .findAll('button')
-      .find((b) => b.text().includes('Carpetas'))
-      .trigger('click')
+    await openFolders(w)
     await flushPromises()
     const boxes = document.querySelectorAll('.m-folder')
     expect([...boxes].map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'true', 'false'])
@@ -542,6 +543,104 @@ describe('the side menu and the playlists', () => {
     expect(held.api.addToPlaylist).toHaveBeenCalledWith(3, [1])
     w.unmount()
   })
+
+  // Para armar la lista del domingo sin ir canción por canción.
+  it('«Elegir varias»: a tap marks each song, and all go to a playlist at once', async () => {
+    held.state.playlists = [{ id: 3, name: 'Domingo', n: 0, seconds: 0 }]
+    const w = mount(MobileApp, { attachTo: document.body })
+    await flushPromises()
+    await rowOf(w, 'Mi Gozo').find('.m-song-more').trigger('click')
+    const several = menu.value.items.find((i) => i.label === 'Elegir varias')
+    closeMenu()
+    several.action()
+    await flushPromises()
+    // la que se tocó ya va marcada, y la cabecera lo cuenta
+    expect(w.find('.m-top').text()).toContain('1 elegida')
+    expect(w.findAll('.m-song-more')).toHaveLength(0)
+    await rowOf(w, 'Dios Poderoso').trigger('click')
+    expect(w.find('.m-top').text()).toContain('2 elegidas')
+    // un toque no la pone a sonar ni abre sus botones
+    expect(held.playback.bridge.setQueue).not.toHaveBeenCalled()
+    expect(w.find('.m-song-actions').exists()).toBe(false)
+    await rowOf(w, 'Dios Poderoso').trigger('click')
+    expect(w.find('.m-top').text()).toContain('1 elegida')
+    await w.find('.m-pick-all').trigger('click')
+    expect(w.findAll('.m-song-item.picked')).toHaveLength(2)
+    await w
+      .findAll('.m-pick-actions .m-chip-btn')
+      .find((b) => b.text().includes('A una lista'))
+      .trigger('click')
+    expect(labels()).toEqual(['Domingo', 'Nueva lista…'])
+    const to = menu.value.items[0]
+    closeMenu()
+    await to.action()
+    await flushPromises()
+    expect(held.api.addToPlaylist).toHaveBeenCalledWith(3, [2, 1])
+    // hecho: se sale de elegir
+    expect(w.find('.m-top-pick').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('the picked ones are removed from the phone after asking once; back leaves picking', async () => {
+    const w = mount(MobileApp, { attachTo: document.body })
+    await flushPromises()
+    await w.find('.m-list-head [aria-label^="Opciones de"]').trigger('click')
+    const several = menu.value.items.find((i) => i.label === 'Elegir varias')
+    closeMenu()
+    several.action()
+    await flushPromises()
+    // sin ninguna marcada no hay nada que hacer
+    const remove = () =>
+      w.findAll('.m-pick-actions .m-chip-btn').find((b) => b.text().includes('Quitar'))
+    expect(remove().attributes('disabled')).toBeDefined()
+    expect(window.__danplayBack()).toBe(true)
+    await flushPromises()
+    expect(w.find('.m-top-pick').exists()).toBe(false)
+    several.action()
+    await flushPromises()
+    await rowOf(w, 'Mi Gozo').trigger('click')
+    await rowOf(w, 'Dios Poderoso').trigger('click')
+    await remove().trigger('click')
+    await flushPromises()
+    expect(dialog.value.open).toBe(true)
+    expect(dialog.value.detail).toBe('2 canciones')
+    dialogOk()
+    await flushPromises()
+    await flushPromises()
+    expect(held.api.deleteSong.mock.calls.map((c) => c[0]).sort()).toEqual([1, 2])
+    w.unmount()
+  })
+
+  it('the list can be sorted, the choice is kept and the queue follows it', async () => {
+    held.state.songs = [
+      song(1, { title: 'Mi Gozo', artist: 'Barak', duration: 245 }),
+      song(2, { title: 'Dios Poderoso', artist: 'Adoración La IBI', duration: 300 }),
+      song(3, { title: 'Abba Padre', artist: 'Montesanto', duration: 100 })
+    ]
+    const w = mount(MobileApp, { attachTo: document.body })
+    await flushPromises()
+    const titles = () => w.findAll('.m-song-title').map((t) => t.text())
+    expect(titles()).toEqual(['Abba Padre', 'Dios Poderoso', 'Mi Gozo'])
+    await w.find('[aria-label^="Ordenar la lista"]').trigger('click')
+    expect(labels()).toEqual(['Título', 'Artista', 'Lo más reciente', 'Tono', 'Tempo', 'Duración'])
+    expect(menu.value.items.find((i) => i.icon === 'check').label).toBe('Título')
+    const byArtist = menu.value.items.find((i) => i.label === 'Artista')
+    closeMenu()
+    byArtist.action()
+    await flushPromises()
+    expect(titles()).toEqual(['Dios Poderoso', 'Mi Gozo', 'Abba Padre'])
+    expect(localStorage.getItem('danplay.mobile.sort')).toBe('artist')
+    // «Tocar todo»: la cola, en ese orden
+    await w
+      .findAll('.m-list-head .m-chip-btn')
+      .find((b) => b.text().includes('Tocar todo'))
+      .trigger('click')
+    await flushPromises()
+    const [items, start] = held.playback.bridge.setQueue.mock.calls[0]
+    expect(items.map((t) => t.id)).toEqual([2, 1, 3])
+    expect(start).toBe(2)
+    w.unmount()
+  })
 })
 
 describe('the phone settings', () => {
@@ -595,6 +694,57 @@ describe('the phone player', () => {
     await new Promise((r) => setTimeout(r, 450))
     await bar.trigger('click')
     expect(w.emitted('update:full')).toEqual([[true]])
+    w.unmount()
+  })
+
+  it('sliding the bar sideways goes to the next song or back to the previous one', async () => {
+    sounding()
+    const w = mount(MobilePlayer, { props: { full: false }, attachTo: document.body })
+    await flushPromises()
+    const bar = w.find('.m-mini-open')
+    await pointer(bar, 'pointerdown', 200, 700)
+    await pointer(bar, 'pointermove', 180, 702)
+    await pointer(bar, 'pointermove', 110, 703)
+    expect(w.find('.m-slide-hint').text()).toContain('Siguiente')
+    await pointer(bar, 'pointerup', 110, 703)
+    expect(held.playback.bridge.next).toHaveBeenCalledTimes(1)
+    expect(w.emitted('toggleStudy')).toBeUndefined()
+    // hacia la derecha, la anterior; y un arrastre corto y lento, nada
+    await pointer(bar, 'pointerdown', 100, 700)
+    await pointer(bar, 'pointermove', 130, 700)
+    await pointer(bar, 'pointermove', 190, 700)
+    await pointer(bar, 'pointerup', 190, 700)
+    expect(held.playback.bridge.previous).toHaveBeenCalledTimes(1)
+    await pointer(bar, 'pointerdown', 100, 700)
+    await pointer(bar, 'pointermove', 115, 700)
+    await new Promise((r) => setTimeout(r, 120))
+    await pointer(bar, 'pointerup', 115, 700)
+    expect(held.playback.bridge.next).toHaveBeenCalledTimes(1)
+    expect(held.playback.bridge.previous).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('«atrás» closes the queue first, and «Quitar del reproductor» leaves nothing playing', async () => {
+    sounding()
+    const w = mount(MobilePlayer, { props: { full: true }, attachTo: document.body })
+    await flushPromises()
+    expect(w.vm.back()).toBe(false)
+    await w
+      .findAll('.m-tile')
+      .find((t) => t.text().includes('Cola'))
+      .trigger('click')
+    expect(w.find('.m-queue').exists()).toBe(true)
+    expect(w.vm.back()).toBe(true)
+    await nextTick()
+    expect(w.find('.m-queue').exists()).toBe(false)
+    expect(w.emitted('update:full')).toBeUndefined()
+    await w.find('[aria-label="Más opciones"]').trigger('click')
+    const out = menu.value.items.find((i) => i.label === 'Quitar del reproductor')
+    closeMenu()
+    out.action()
+    await flushPromises()
+    expect(held.playback.bridge.setQueue).toHaveBeenCalledWith([], null, null)
+    expect(w.emitted('update:full').at(-1)).toEqual([false])
     w.unmount()
   })
 
@@ -1018,5 +1168,58 @@ describe('the touch list on its own', () => {
     await first.trigger('click')
     expect(w.emitted('play')).toBeUndefined()
     expect(w.find('.m-song-more').exists()).toBe(false)
+  })
+
+  // Con la música del teléfono hay miles: pintarlas todas de golpe dejaba la
+  // lista parada.
+  it('a long list is painted in stretches, more as the end comes near', async () => {
+    let reached = null
+    const seen = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(fn) {
+          reached = () => fn([{ isIntersecting: true }])
+        }
+        observe(el) {
+          seen.push(el)
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const songs = Array.from({ length: 300 }, (_, k) =>
+      song(k + 1, { title: 'Canción ' + (k + 1) })
+    )
+    const w = mount(MobileSongs, { props: { songs }, attachTo: document.body })
+    await nextTick()
+    expect(w.findAll('.m-song')).toHaveLength(120)
+    expect(w.find('.m-songs-more').text()).toContain('180 más')
+    expect(seen).toHaveLength(1)
+    reached()
+    await nextTick()
+    expect(w.findAll('.m-song')).toHaveLength(240)
+    // hasta una que aún no estaba pintada
+    await w.vm.reveal(290)
+    expect(w.find('#m-song-290').exists()).toBe(true)
+    reached()
+    await nextTick()
+    expect(w.findAll('.m-song')).toHaveLength(300)
+    expect(w.find('.m-songs-more').exists()).toBe(false)
+    vi.unstubAllGlobals()
+    w.unmount()
+  })
+
+  it('while picking, a tap marks the song instead of selecting or playing it', async () => {
+    const songs = [song(1, { title: 'Uno' }), song(2, { title: 'Dos' })]
+    const w = mount(MobileSongs, { props: { songs, picking: true, picked: [2] } })
+    const [one, two] = w.findAll('.m-song-item')
+    expect(two.classes()).toContain('picked')
+    expect(one.classes()).not.toContain('picked')
+    await one.find('.m-song').trigger('click')
+    await one.find('.m-song-cover').trigger('click')
+    expect(w.emitted('pick').map((e) => e[0].id)).toEqual([1, 1])
+    expect(w.emitted('select')).toBeUndefined()
+    expect(w.emitted('play')).toBeUndefined()
   })
 })

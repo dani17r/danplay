@@ -777,6 +777,13 @@ async function transpose() {
       />
       <div v-else class="lyrics">{{ plainLyrics }}</div>
     </div>
+
+    <!-- en el celular la ficha se abre para leer: sin nada que leer, se dice
+         (quedaba la pantalla vacía bajo el título, como si no hubiera cargado) -->
+    <p v-if="isMobileApp && !sheet && !song.lyrics && !song.lyrics_synced" class="m-no-lyrics">
+      Esta canción no trae letra ni acordes. Se ponen en DanPlay de la PC (en su ficha) y viajan con
+      la pista: vuelve a llevarla al celular para verlos aquí.
+    </p>
   </aside>
 
   <DetailsEmpty v-else />

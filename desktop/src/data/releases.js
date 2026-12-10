@@ -12,12 +12,41 @@ import { compareVersions } from '../utils/version.js'
  * @property {string} date      AAAA-MM-DD, o '' si aún no se publicó
  * @property {string} summary   una línea
  * @property {string[]} items   lo nuevo, una frase cada cosa
+ * @property {string[]} [phone] lo que cambia en la app del celular; vacío: nada
+ *                              (la versión no se enseña allí). Sin él (las de
+ *                              antes de la 1.46), se enseña entera.
+ * @property {string} [phoneSummary]  la línea del celular, si es otra
  */
 
 /** @type {Release[]} */
 export const RELEASES = [
   {
+    version: '1.51.0',
+    date: '',
+    summary: 'La app del celular, más cómoda: en horizontal, elegir varias, ordenar y más gestos.',
+    items: [
+      'El celular en horizontal se ve entero: el estudio con todas sus pistas y el reproductor en dos columnas.',
+      'En el celular: elige varias canciones y mándalas de una vez a una lista, a favoritas o fuera.',
+      'En el celular: ordena por título, artista, lo más reciente, tono, tempo o duración.',
+      'En el celular: desliza la barra del reproductor a un lado para cambiar de canción.',
+      'Sus novedades son ya solo las del celular, y la música del teléfono carga sin esperas.'
+    ],
+    phoneSummary:
+      'Más cómoda: en horizontal, elegir varias, ordenar y cambiar de canción con el dedo.',
+    phone: [
+      'En horizontal (el teléfono en el atril) se ve entero: el estudio con todas sus pistas, el reproductor en dos columnas y más canciones en la lista.',
+      'Elegir varias: en el ⋮ de la lista o de una canción. Luego, todas de una vez a una lista, a favoritas o fuera.',
+      'Ordenar la lista por título, artista, lo más reciente, tono, tempo o duración.',
+      '«Tocar todo» y el aleatorio, en todas las vistas.',
+      'Desliza la barra del reproductor a un lado para pasar a la siguiente o volver a la anterior.',
+      '«Quitar del reproductor» (en su ⋮) lo deja sin nada sonando, y «atrás» cierra primero la cola.',
+      'La música del teléfono, aunque sean miles de canciones, se pinta según bajas.',
+      'En pantallas pequeñas ya no se corta ningún botón, y la ficha avisa si la canción no trae letra.'
+    ]
+  },
+  {
     version: '1.50.0',
+    phone: [],
     date: '2026-12-09',
     summary:
       'Baja listas enteras con tu sesión de YouTube y arregla las listas del chat fila a fila.',
@@ -32,6 +61,7 @@ export const RELEASES = [
   },
   {
     version: '1.49.1',
+    phone: [],
     date: '2026-12-09',
     summary: 'La barra al preparar una canción para el celular ya no vuelve atrás.',
     items: [
@@ -40,6 +70,7 @@ export const RELEASES = [
   },
   {
     version: '1.49.0',
+    phone: [],
     date: '2026-12-09',
     summary:
       'El asistente entiende mejor tus listas: el artista cuenta y verifica lo que escribiste.',
@@ -53,6 +84,7 @@ export const RELEASES = [
   },
   {
     version: '1.48.0',
+    phone: [],
     date: '2026-12-09',
     summary: 'Las canciones que abres desde el explorador suenan sin abrir el reproductor.',
     items: [
@@ -62,6 +94,7 @@ export const RELEASES = [
   },
   {
     version: '1.47.3',
+    phone: [],
     date: '2026-12-09',
     summary: 'Vuelven los instaladores de Linux, Windows y macOS.',
     items: [
@@ -70,12 +103,14 @@ export const RELEASES = [
   },
   {
     version: '1.47.2',
+    phone: [],
     date: '2026-12-09',
     summary: 'Dependencias al día con sus arreglos de seguridad.',
     items: ['Dos dependencias internas suben a versiones que corrigen fallos de seguridad.']
   },
   {
     version: '1.47.1',
+    phone: [],
     date: '2026-12-09',
     summary: 'El selector de modelos del chat ya no se queda cargando.',
     items: [
@@ -85,6 +120,7 @@ export const RELEASES = [
   },
   {
     version: '1.47.0',
+    phone: [],
     date: '2026-12-09',
     summary: 'Reenviar tras un error, copiar la conversación y la lista pegada la hace la app.',
     items: [
@@ -97,6 +133,7 @@ export const RELEASES = [
   },
   {
     version: '1.46.0',
+    phone: [],
     date: '2026-11-23',
     summary: 'La clave de IA se ve y se copia con un ojito, y Gemini usa herramientas sin fallar.',
     items: [
@@ -381,6 +418,17 @@ export const RELEASES = [
 
 // Una sola copia: la que carga el arranque sin las novedades.
 export { compareVersions }
+
+/**
+ * Las novedades para la app del celular: de cada versión, lo suyo (`phone`).
+ * Las que no cambian nada allí no salen; las de antes de apuntarlo, enteras.
+ * @returns {Release[]}
+ */
+export function phoneReleases() {
+  return RELEASES.filter((r) => !r.phone || r.phone.length).map((r) =>
+    r.phone ? { ...r, summary: r.phoneSummary || r.summary, items: r.phone } : r
+  )
+}
 
 /**
  * Las versiones que trajo una actualización: las posteriores a `seen` hasta

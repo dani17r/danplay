@@ -24,7 +24,8 @@ import { useContextMenu, closeMenu, openMenu } from '../composables/useContextMe
 import { usePreferences } from '../composables/usePreferences.js'
 import { formatMinutes } from '../utils/format.js'
 import { importBundles, importUri, importing } from './importer.js'
-import { tapPlays, compactList, keepAwake } from './prefs.js'
+import { tapPlays, compactList, keepAwake, sortBy } from './prefs.js'
+import { SORTS, sortSongs, sortLabel } from './sorting.js'
 import { useMediaSession } from './mediaSession.js'
 import Drawer from '../components/ui/Drawer.vue'
 import DetailsPanel from '../components/DetailsPanel.vue'
@@ -93,6 +94,30 @@ const playingId = computed(() => player.track.value?.id ?? null)
 const playingSong = computed(
   () => songs.value.find((s) => s.id === playingId.value) || player.track.value
 )
+
+// ------------------------------------------------------------- el orden
+/** Una lista lleva el orden que se le dio a mano; lo demás, el elegido. */
+const sortable = computed(() => view.value.kind !== 'list')
+/** El orden que vale aquí: la música del teléfono no trae tono ni tempo. */
+const sortNow = computed(() => {
+  const s = SORTS.find((x) => x.id === sortBy.value)
+  return !s || (view.value.kind === 'phone' && s.phone === false) ? 'title' : s.id
+})
+/** Las canciones como se ven (y como van a la cola). */
+const listed = computed(() =>
+  sortable.value ? sortSongs(songs.value, sortNow.value) : songs.value
+)
+function sortMenu(ev) {
+  openMenu(
+    ev,
+    SORTS.filter((x) => view.value.kind !== 'phone' || x.phone !== false).map((x) => ({
+      label: x.label,
+      icon: x.id === sortNow.value ? 'check' : undefined,
+      action: () => (sortBy.value = x.id)
+    })),
+    'Ordenar por'
+  )
+}
 const currentList = computed(() =>
   view.value.kind === 'list' ? lists.value.find((l) => l.id === view.value.id) : null
 )
@@ -197,8 +222,11 @@ function go(v) {
   menuOpen.value = false
   editing.value = false
   selectedId.value = null
+  stopPicking()
   view.value = v
-  load()
+  // otra lista: desde arriba
+  document.querySelector('.m-main')?.scrollTo?.(0, 0)
+  return load()
 }
 
 function toggleSearch() {
@@ -225,14 +253,14 @@ async function importTracks() {
  * de al lado).
  */
 async function queueFor(song) {
-  if (view.value.kind !== 'phone' && !song.phone) return songs.value
+  if (view.value.kind !== 'phone' && !song.phone) return listed.value
   try {
     const r = await api.phoneFolder(song.id)
     if (r?.songs?.length) return r.songs
   } catch {
     /* la lista que se ve */
   }
-  return songs.value
+  return listed.value
 }
 async function play(song) {
   if (playingId.value === song.id) return player.toggle()
@@ -269,8 +297,117 @@ function select(song) {
   selectedId.value = selectedId.value === song.id ? null : song.id
 }
 
+// ------------------------------------------------------ elegir varias
+// Para armar la lista del domingo sin ir canción por canción: se marcan y se
+// mandan todas de una vez a una lista, a favoritas o fuera.
+const picking = ref(false)
+const picked = ref(/** @type {number[]} */ ([]))
+const pickedSongs = computed(() => listed.value.filter((s) => picked.value.includes(s.id)))
+const allPicked = computed(
+  () => listed.value.length > 0 && picked.value.length >= listed.value.length
+)
+function startPicking(song = null) {
+  editing.value = false
+  selectedId.value = null
+  searchOpen.value = searchOpen.value && !!query.value
+  picked.value = song ? [song.id] : []
+  picking.value = true
+}
+function stopPicking() {
+  picking.value = false
+  picked.value = []
+}
+function togglePick(song) {
+  picked.value = picked.value.includes(song.id)
+    ? picked.value.filter((id) => id !== song.id)
+    : [...picked.value, song.id]
+}
+function pickAll() {
+  picked.value = allPicked.value ? [] : listed.value.map((s) => s.id)
+}
+const countOf = (n) => (n === 1 ? '1 canción' : n + ' canciones')
+
+/** A qué lista van las elegidas (o a una nueva). */
+function pickedToList(ev) {
+  const chosen = pickedSongs.value
+  if (!chosen.length) return
+  openMenu(
+    ev,
+    [
+      ...lists.value
+        .filter((l) => l.id !== currentList.value?.id)
+        .map((l) => ({
+          label: l.name,
+          icon: 'list',
+          note: String(l.n ?? ''),
+          action: () => addTo(l, chosen).then(stopPicking)
+        })),
+      { label: 'Nueva lista…', icon: 'plus', action: () => newList(chosen).then(stopPicking) }
+    ],
+    'Añadir ' + countOf(chosen.length) + ' a'
+  )
+}
+/** Las elegidas, a favoritas (o fuera, si ya lo son todas). */
+async function favoritePicked() {
+  const chosen = pickedSongs.value
+  if (!chosen.length) return
+  const on = !chosen.every((s) => s.favorite)
+  try {
+    for (const s of chosen) {
+      if (!!s.favorite === on) continue
+      const r = await api.toggleFavorite(s.id, on)
+      onUpdated(r && r.id ? r : { ...s, favorite: on })
+    }
+    notify(countOf(chosen.length) + (on ? ' en favoritas' : ' fuera de favoritas'), 'ok', 3)
+  } catch (e) {
+    notify('No se pudo marcar: ' + errorMessage(e))
+  }
+  stopPicking()
+  if (view.value.kind === 'favorites') load()
+  loadLists()
+}
+/** Las elegidas, fuera: de la lista que se ve o, en Mis pistas, del teléfono. */
+async function removePicked() {
+  const chosen = pickedSongs.value
+  if (!chosen.length) return
+  const l = currentList.value
+  if (!l) {
+    const ok = await ask({
+      kind: 'confirm',
+      title: 'Quitar del celular',
+      danger: true,
+      message:
+        'Se borran de este teléfono. En la PC no se tocan: se pueden volver a traer cuando quieras.',
+      detail: countOf(chosen.length),
+      okLabel: 'Quitar'
+    })
+    if (!ok) return
+  }
+  try {
+    for (const s of chosen) {
+      if (l) await api.removeFromPlaylist(l.id, s.id)
+      else {
+        if (playingId.value === s.id) await player.stop()
+        await api.deleteSong(s.id)
+      }
+    }
+    notify(
+      l
+        ? countOf(chosen.length) + ` fuera de «${l.name}»`
+        : countOf(chosen.length) + ' fuera del celular',
+      'ok',
+      3
+    )
+  } catch (e) {
+    notify('No se pudo quitar: ' + errorMessage(e))
+  }
+  stopPicking()
+  await refresh()
+}
+
 // ------------------------------------------------------------ el estudio
 const studyBar = ref(null)
+const mobilePlayer = ref(null)
 /** Lo oculta como su botón «Ocultar»: lo que suena sigue igual. */
 function closeStudy() {
   if (studyBar.value?.hide) studyBar.value.hide()
@@ -370,14 +507,19 @@ async function remove(song) {
 }
 
 // --------------------------------------------------------------- listas
+/** @param {any | any[] | null} [songToAdd]  una canción, varias o ninguna */
 async function newList(songToAdd = null) {
   menuOpen.value = false
+  const inside = songToAdd ? [songToAdd].flat() : []
   const name = await ask({
     kind: 'prompt',
     title: 'Nueva lista',
-    message: songToAdd
-      ? `Se crea con «${songToAdd.title}» dentro.`
-      : 'Por ejemplo, la del domingo o la del ensayo.',
+    message:
+      inside.length > 1
+        ? `Se crea con las ${inside.length} canciones dentro.`
+        : inside.length
+          ? `Se crea con «${inside[0].title}» dentro.`
+          : 'Por ejemplo, la del domingo o la del ensayo.',
     placeholder: 'Domingo 19 de octubre',
     okLabel: 'Crear'
   })
@@ -385,19 +527,46 @@ async function newList(songToAdd = null) {
   try {
     const made = await api.createPlaylist(name)
     const l = { id: made.id, name: made.name || name }
-    if (songToAdd) await api.addToPlaylist(l.id, [songToAdd.id])
+    if (inside.length) {
+      await api.addToPlaylist(
+        l.id,
+        inside.map((x) => x.id)
+      )
+    }
     await loadLists()
-    notify(`Lista «${l.name}» creada`, 'ok', 3)
-    if (!songToAdd) go({ kind: 'list', id: l.id, name: l.name })
+    notify(
+      inside.length > 1
+        ? `Lista «${l.name}» creada con ${inside.length} canciones`
+        : `Lista «${l.name}» creada`,
+      'ok',
+      3
+    )
+    if (!inside.length) go({ kind: 'list', id: l.id, name: l.name })
   } catch (e) {
     notify('No se pudo crear la lista: ' + errorMessage(e))
   }
 }
 
+/** @param {any} list @param {any | any[]} song  una canción o varias */
 async function addTo(list, song) {
+  const several = [song].flat()
   try {
-    const r = await api.addToPlaylist(list.id, [song.id])
-    notify(r?.added ? `Añadida a «${list.name}»` : `Ya estaba en «${list.name}»`, 'ok', 3)
+    const r = await api.addToPlaylist(
+      list.id,
+      several.map((x) => x.id)
+    )
+    const added = Number(r?.added) || 0
+    notify(
+      several.length > 1
+        ? added
+          ? `${countOf(added)} más en «${list.name}»`
+          : `Ya estaban en «${list.name}»`
+        : added
+          ? `Añadida a «${list.name}»`
+          : `Ya estaba en «${list.name}»`,
+      'ok',
+      3
+    )
     await loadLists()
   } catch (e) {
     notify('No se pudo añadir: ' + errorMessage(e))
@@ -435,8 +604,8 @@ async function moveSong(from, to) {
 }
 
 function playAll(shuffled = false) {
-  if (!songs.value.length) return
-  const list = songs.value
+  if (!listed.value.length) return
+  const list = listed.value
   const first = shuffled ? list[Math.floor(Math.random() * list.length)] : list[0]
   player.setShuffle(!!shuffled)
   player.setQueue(list, first.id, origin.value)
@@ -482,11 +651,35 @@ async function deleteList() {
   }
 }
 
+/** El ⋮ de la cabecera de la lista: lo que se puede hacer con lo que se ve. */
 function listMenu(ev) {
+  const several = { label: 'Elegir varias', icon: 'checkCircle', action: () => startPicking() }
+  if (view.value.kind === 'phone') {
+    return openMenu(
+      ev,
+      [
+        {
+          label: 'Carpetas con música…',
+          icon: 'folderOpen',
+          action: () => (foldersOpen.value = true)
+        },
+        { label: 'Buscar música nueva', icon: 'refresh', action: rescan }
+      ],
+      title.value
+    )
+  }
+  if (view.value.kind !== 'list') {
+    return openMenu(
+      ev,
+      [several, { label: 'Importar pistas', icon: 'download', action: importTracks }],
+      title.value
+    )
+  }
   openMenu(
     ev,
     [
-      { label: 'Ordenar', icon: 'list', action: () => (editing.value = true) },
+      several,
+      { label: 'Cambiar el orden', icon: 'list', action: () => (editing.value = true) },
       { label: 'Cambiar el nombre…', icon: 'pencil', action: renameList },
       { separator: true },
       { label: 'Borrar la lista…', icon: 'trash', danger: true, action: deleteList }
@@ -545,6 +738,7 @@ function songMenu(ev, song) {
         icon: fav ? 'heart' : 'heartFull',
         action: () => toggleFavorite(song)
       },
+      { label: 'Elegir varias', icon: 'checkCircle', action: () => startPicking(song) },
       { separator: true },
       { label: 'Quitar del celular…', icon: 'trash', danger: true, action: () => remove(song) }
     ],
@@ -553,14 +747,23 @@ function songMenu(ev, song) {
 }
 
 /** «Ir a…» desde el reproductor: la lista desde la que se puso a sonar. */
-function goToOrigin() {
+const songList = ref(null)
+async function goToOrigin() {
   const o = player.origin.value
-  if (o?.kind === 'list' && o.id != null) go({ kind: 'list', id: o.id, name: o.label })
-  else if (o?.kind === 'favorites') go({ kind: 'favorites' })
-  else if (o?.kind === 'phone') go({ kind: 'phone' })
-  else go({ kind: 'all' })
+  const same = o?.kind === view.value.kind && (o?.id ?? null) === (view.value.id ?? null)
+  // ya se está en ella: sin recargar ni perder la búsqueda
+  if (!same) {
+    if (o?.kind === 'list' && o.id != null) await go({ kind: 'list', id: o.id, name: o.label })
+    else if (o?.kind === 'favorites') await go({ kind: 'favorites' })
+    else if (o?.kind === 'phone') await go({ kind: 'phone' })
+    else await go({ kind: 'all' })
+  }
   const id = playingId.value
-  if (id != null) selectedId.value = id
+  if (id == null) return
+  selectedId.value = id
+  // y hasta ella: en una lista larga quedaba elegida, pero fuera de la vista
+  await nextTick()
+  songList.value?.reveal?.(id)
 }
 
 function openSettings() {
@@ -608,6 +811,8 @@ onMounted(() => {
 window.__danplayBack = () => {
   if (menu.value.open) closeMenu()
   else if (dialog.value.open) dialogCancel()
+  // con la cola abierta, «atrás» cierra la cola; el reproductor, a la siguiente
+  else if (fullOpen.value && mobilePlayer.value?.back?.()) return true
   else if (fullOpen.value) fullOpen.value = false
   else if (detailsOpen.value) detailsOpen.value = false
   else if (settingsOpen.value) settingsOpen.value = false
@@ -617,6 +822,7 @@ window.__danplayBack = () => {
   else if (foldersOpen.value) foldersOpen.value = false
   else if (menuOpen.value) menuOpen.value = false
   else if (studyOpen.value) closeStudy()
+  else if (picking.value) stopPicking()
   else if (editing.value) editing.value = false
   else if (searchOpen.value) toggleSearch()
   else if (selectedId.value != null) selectedId.value = null
@@ -667,7 +873,32 @@ onUnmounted(() => delete window.__danplayOpen)
     class="m-app"
     :class="{ 'm-studying': studyOpen, 'm-compact': compactList, 'm-playing': !!playingId }"
   >
-    <header class="m-top">
+    <!-- eligiendo varias: cuántas van, todas de una vez y salir -->
+    <header v-if="picking" class="m-top m-top-pick">
+      <button type="button" class="m-icon" aria-label="Dejar de elegir" @click="stopPicking">
+        <Icon n="close" :t="24" />
+      </button>
+      <div class="m-top-title" role="status">
+        <strong>{{
+          picked.length
+            ? picked.length === 1
+              ? '1 elegida'
+              : picked.length + ' elegidas'
+            : 'Elegir'
+        }}</strong>
+        <span>Toca las canciones para marcarlas</span>
+      </div>
+      <button
+        type="button"
+        class="m-chip-btn m-pick-all"
+        :class="{ on: allPicked }"
+        :aria-pressed="allPicked"
+        @click="pickAll"
+      >
+        Todas
+      </button>
+    </header>
+    <header v-else class="m-top">
       <button type="button" class="m-icon" aria-label="Abrir el menú" @click="menuOpen = true">
         <Icon n="menu" :t="24" />
       </button>
@@ -709,37 +940,77 @@ onUnmounted(() => delete window.__danplayOpen)
     </transition>
 
     <main class="m-main">
-      <div v-if="view.kind === 'list' && (songs.length || editing)" class="m-list-head">
-        <template v-if="editing">
-          <span class="m-list-note">Sube, baja o quita canciones</span>
-          <button type="button" class="m-chip-btn m-primary" @click="editing = false">
-            <Icon n="check" :t="16" /> Listo
-          </button>
-        </template>
-        <template v-else>
-          <button type="button" class="m-chip-btn m-primary" @click="playAll(false)">
-            <Icon n="play" :t="16" /> Tocar en orden
-          </button>
-          <button type="button" class="m-chip-btn" @click="playAll(true)">
-            <Icon n="shuffle" :t="16" /> Aleatorio
-          </button>
-          <button
-            type="button"
-            class="m-icon m-list-more"
-            aria-label="Opciones de la lista"
-            @click="listMenu"
-          >
-            <Icon n="moreVertical" :t="20" />
-          </button>
-        </template>
-      </div>
-
-      <div v-if="view.kind === 'phone' && !needPermission" class="m-list-head">
-        <button type="button" class="m-chip-btn" @click="foldersOpen = true">
-          <Icon n="folderOpen" :t="16" /> Carpetas
+      <!-- eligiendo varias: qué hacer con ellas -->
+      <div v-if="picking" class="m-list-head m-pick-actions">
+        <button
+          type="button"
+          class="m-chip-btn m-primary"
+          :disabled="!picked.length"
+          @click="pickedToList"
+        >
+          <Icon n="plus" :t="16" /> A una lista
         </button>
-        <button type="button" class="m-chip-btn" @click="rescan">
-          <Icon n="refresh" :t="16" /> Buscar música nueva
+        <button type="button" class="m-chip-btn" :disabled="!picked.length" @click="favoritePicked">
+          <Icon n="heart" :t="16" /> Favoritas
+        </button>
+        <button
+          type="button"
+          class="m-chip-btn m-danger"
+          :disabled="!picked.length"
+          @click="removePicked"
+        >
+          <Icon :n="currentList ? 'close' : 'trash'" :t="16" /> Quitar
+        </button>
+      </div>
+      <div v-else-if="editing" class="m-list-head">
+        <span class="m-list-note">Sube, baja o quita canciones</span>
+        <button type="button" class="m-chip-btn m-primary" @click="editing = false">
+          <Icon n="check" :t="16" /> Listo
+        </button>
+      </div>
+      <!-- lo de toda la vista: tocarla entera, el orden y lo demás -->
+      <div
+        v-else-if="
+          view.kind === 'phone'
+            ? !needPermission && (songs.length || !query)
+            : songs.length || view.kind === 'list'
+        "
+        class="m-list-head"
+      >
+        <button
+          type="button"
+          class="m-chip-btn m-primary"
+          :disabled="!songs.length"
+          @click="playAll(false)"
+        >
+          <Icon n="play" :t="16" /> {{ view.kind === 'list' ? 'Tocar en orden' : 'Tocar todo' }}
+        </button>
+        <button
+          type="button"
+          class="m-icon m-round-line"
+          aria-label="Tocar en orden aleatorio"
+          :disabled="!songs.length"
+          @click="playAll(true)"
+        >
+          <Icon n="shuffle" :t="20" />
+        </button>
+        <button
+          v-if="sortable"
+          type="button"
+          class="m-icon m-list-more"
+          :aria-label="'Ordenar la lista. Ahora por: ' + sortLabel(sortNow)"
+          @click="sortMenu"
+        >
+          <Icon n="sort" :t="20" />
+        </button>
+        <button
+          type="button"
+          class="m-icon"
+          :class="{ 'm-list-more': !sortable }"
+          :aria-label="'Opciones de ' + title"
+          @click="listMenu"
+        >
+          <Icon n="moreVertical" :t="20" />
         </button>
       </div>
 
@@ -803,13 +1074,17 @@ onUnmounted(() => delete window.__danplayOpen)
       </div>
       <MobileSongs
         v-else
-        :songs="songs"
+        ref="songList"
+        :songs="listed"
         :selected-id="selectedId"
         :playing-id="playingId"
         :playing="!!player.state.playing"
         :tap-plays="tapPlays"
         :editing="editing"
+        :picking="picking"
+        :picked="picked"
         :label="title"
+        @pick="togglePick"
         @select="select"
         @play="play"
         @study="study"
@@ -913,6 +1188,7 @@ onUnmounted(() => delete window.__danplayOpen)
       />
     </transition>
     <MobilePlayer
+      ref="mobilePlayer"
       v-model:full="fullOpen"
       :study="studyOpen"
       :song="playingSong"

@@ -2748,6 +2748,37 @@ para lo demás. Lo que solo se puede en la PC (separar, guardar mezclas, buscar
 letra o acordes, editar el archivo, proyectar, las formas de la ventana) se
 esconde con `platform.js`.
 
+**Lo que la lista del celular hace por su cuenta (1.51).**
+
+- *El orden* (`src/mobile/sorting.js`): título, artista, lo más reciente,
+  tono, tempo o duración, elegido en la cabecera y guardado
+  (`danplay.mobile.sort`). Se ordena en la página, que ya tiene todas las
+  canciones de lo que se ve; lo vacío va al final y el título desempata. Una
+  lista hecha a mano no se ordena, y la música del teléfono no ofrece tono ni
+  tempo (no los trae). «Lo más reciente» usa `added`: la fecha de la carpeta
+  de la pista o la del archivo del teléfono. La cola sigue el orden que se ve.
+- *Elegir varias* (`picking` en `MobileApp.vue`): un toque marca cada fila y
+  la cabecera pasa a decir cuántas van; se mandan todas a una lista
+  (`POST /api/playlists/{id}/songs` con todos los ids), a favoritas o fuera
+  (de la lista que se ve o, en Mis pistas, del teléfono, preguntando una vez).
+- *Por tramos* (`MobileSongs.vue`): se pintan 120 filas y otras 120 cada vez
+  que el final se acerca (un `IntersectionObserver` sobre la última fila).
+  Con la música del teléfono hay miles, y pintarlas todas de golpe, cada una
+  con su carátula y sus botones, dejaba la lista parada. `reveal(id)` pinta
+  hasta una canción y lleva la lista a ella («Ir a…» desde el reproductor).
+- *La barra del reproductor* se lleva con el dedo: hacia arriba, el estudio;
+  a un lado, la canción siguiente o la anterior.
+
+**En horizontal** (`@media (orientation: landscape) and (max-height: 520px)`
+al final de `mobile.css`): lo fijo es más bajo, el reproductor entero va en
+dos columnas, la barra del estudio en una fila, y `StudyBar` reparte entre los
+carriles el alto que queda en vez de sus 42 px de siempre. Las reglas de
+pantallas estrechas (320 a 350 px) van justo antes.
+
+**Las novedades** que enseña «Acerca de» son las del celular: cada versión de
+`releases.js` puede llevar `phone` (lo que cambia allí; vacío, nada) y
+`phoneReleases()` deja fuera las que solo tocan la app de la PC.
+
 La interfaz del celular se prueba en Chrome a tamaño de teléfono con un
 puente de Tauri falso (las órdenes del reproductor y el `api` en JS), y al
 final en el emulador con el APK de verdad.
