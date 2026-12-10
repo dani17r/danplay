@@ -2775,6 +2775,28 @@ dos columnas, la barra del estudio en una fila, y `StudyBar` reparte entre los
 carriles el alto que queda en vez de sus 42 px de siempre. Las reglas de
 pantallas estrechas (320 a 350 px) van justo antes.
 
+**Lo que no se relee (1.51.1).** `Library::songs()` guarda la lista ya
+armada (`light`): armarla es abrir el `pista.json` de cada pista (decenas de
+KB: lleva las ondas, la rejilla y la letra), su tarjeta y el tamaño de cada
+parte, y se pedía en cada tecla de la búsqueda y al abrir el menú. La tiran
+`reindex` (importar, borrar) y `mark` (estrellas, favorito); guardar el
+estudio no. Las listas salen de ella. La música del teléfono viaja a la
+página una vez (`phoneAll`) y la búsqueda la filtra allí. La onda de una
+canción del teléfono se reduce una vez (`Envelope`: pico y energía cada 64
+muestras a 11 kHz) y de ahí salen la entera y los trozos (`start`/`end`, que
+antes se ignoraban). El índice del teléfono se pone en texto con su candado y
+se escribe fuera, con un número de versión para que una escritura vieja no
+pise a una nueva.
+
+**Lo que llega de fuera (1.51.1).** Un `.danpista` lo manda cualquiera:
+`check` rechaza más de `MAX_PARTS` partes y las repetidas; la portada solo
+puede ser `portada.jpg` o `portada.png` (`bundle::safe_cover`, también al
+LEERLA: el manifiesto se guarda tal cual) y con tope (`MAX_COVER`); la copia
+de lo que llega por «Abrir con» tiene tope. Y en el WebView solo se carga la
+app (`stays_inside` en `mobile/src/lib.rs`): una web de fuera tendría a mano
+los puentes de Android. El único enlace que hay (el Telegram del autor) se
+abre fuera con `DanPlayAndroid.open`, que solo admite `https://t.me`.
+
 **Las novedades** que enseña «Acerca de» son las del celular: cada versión de
 `releases.js` puede llevar `phone` (lo que cambia allí; vacío, nada) y
 `phoneReleases()` deja fuera las que solo tocan la app de la PC.

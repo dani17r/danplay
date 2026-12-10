@@ -3,6 +3,58 @@
 Lo que cambia en cada versión que se entrega. El detalle de por qué está
 hecho así, en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## 1.51.1 — en preparación
+
+Lo que cambió después de la 1.51.0: un repaso de seguridad, rendimiento y
+diseño de la app del celular.
+
+### Seguridad
+
+- **La portada de una pista solo puede ser su portada.** El `pista.json` se
+  guarda tal cual llega, y un `cover` con «..» o una ruta entera servía
+  cualquier archivo que la app pudiera leer. Y tiene tope de tamaño (12 MB):
+  se lee entera a memoria cada vez que la lista la enseña, y una de 1,4 GB de
+  ceros (1,5 MB dentro del ZIP) cerraba la app en cada arranque. En la
+  notificación de Android se reduce por su lado más largo.
+- **Un `.danpista` no puede traer más partes de las que el motor suena (32)
+  ni la misma dos veces,** y cada parte tiene tope (400 MB, como en la PC).
+- **Dentro de la app no se carga ninguna web de fuera.** El enlace de
+  Telegram de «Acerca de» sustituía la app por esa web, que tenía a mano los
+  puentes de Android (la lista de la música del teléfono). Ahora se abre
+  fuera, en Telegram o en el navegador.
+- **Lo que llega por «Abrir con» se copia con tope,** antes de saber si es
+  una pista, y el filtro ya no se ofrece a los navegadores.
+
+### Rendimiento
+
+- **Buscar ya no relee el disco.** Cada tecla abría el `pista.json` de todas
+  las pistas (tres veces cada uno), su tarjeta y el tamaño de cada parte; y
+  abrir el menú, además, cada canción de cada lista. La lista se arma una vez
+  y se rehace solo al importar, borrar o marcar una favorita.
+- **La música del teléfono se trae una vez** y la búsqueda la filtra en la
+  página: eran varios MB de JSON por tecla con miles de canciones.
+- **La onda de una canción del teléfono se saca una vez.** Se decodificaba el
+  archivo entero en cada petición (al acercarla o moverla, mientras suena).
+- **La onda acercada es la del trozo.** Se ignoraba el trozo pedido y volvía
+  la canción entera, pintada como si fuera el detalle.
+- **Guardar el estudio de una canción del teléfono no frena la siguiente:** el
+  índice se escribía al disco con el candado que usa el reproductor.
+- **La lista y la cola repasan solo lo que cambia.** Cada toque volvía a
+  comparar todas las filas pintadas, y la cola iba dentro del reproductor, que
+  se repinta cuatro veces por segundo, con todas sus filas a la vez.
+
+### Arreglado
+
+- **Con una carátula de verdad, el reproductor entero la pintaba a todo el
+  ancho** y echaba «Estudio», «Letra» y «Cola» fuera de la pantalla.
+- **Con la letra «Muy grande»** los botones de la canción elegida se
+  encogían hasta cortarse; el que no cabe baja a otra línea.
+- **En los temas claros** el botón de la barra de tiempo no se veía (blanco
+  sobre claro).
+- **Una búsqueda vieja ya no pisa a la nueva** si llega más tarde.
+- **«Lo más reciente»** ordenaba por la fecha de la carpeta, que cambia cada
+  vez que se guarda el estudio; ahora, por la de cuando se trajo la pista.
+
 ## 1.51.0 — 2026-12-10
 
 Lo que cambió después de la 1.50.0: la app del celular, repasada entera.
