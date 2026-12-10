@@ -34,6 +34,13 @@ pub const VERSION: u64 = 1;
 /// Ni una cancion de veinte minutos con seis partes llega a esto.
 const MAX_TOTAL: u64 = 1_500_000_000;
 const MAX_MANIFEST: u64 = 20_000_000;
+/// Lo que puede pesar una parte ya sacada (el tope de la PC al importar,
+/// `library::bundle`): una pista de media hora en Vorbis no llega a 60 MB.
+const MAX_PART: u64 = 400_000_000;
+/// Lo que puede pesar la portada: se lee entera a memoria cada vez que la
+/// lista la enseña, y una de 1,4 GB de ceros (1,5 MB dentro del ZIP) cerraba
+/// la app en cada arranque.
+pub const MAX_COVER: u64 = 12_000_000;
 /// Lo mas largo que puede llamarse una parte: en letras (la PC corta el
 /// nombre de una pista en 80 y le añade « (2)» si se repite) y en bytes (con
 /// su extension tiene que caber en los 255 de un nombre de archivo).
@@ -91,9 +98,23 @@ pub fn check(manifest: &Value) -> Result<(), String> {
         .and_then(Value::as_array)
         .filter(|t| !t.is_empty())
         .ok_or("la pista no trae ninguna parte")?;
+    // el motor no suena más de estas, y un manifiesto con cientos de miles
+    // (o la misma repetida) dejaba la lista parada en cada búsqueda
+    if tracks.len() > crate::render::MAX_PARTS {
+        return Err(format!(
+            "la pista trae demasiadas partes ({}): como mucho, {}",
+            tracks.len(),
+            crate::render::MAX_PARTS
+        ));
+    }
+    let mut seen = BTreeSet::new();
     for t in tracks {
-        if !safe_part(&text(t, "file")) {
+        let file = text(t, "file");
+        if !safe_part(&file) {
             return Err("la pista trae una parte con un nombre que no se entiende".into());
+        }
+        if !seen.insert(file) {
+            return Err("la pista trae la misma parte dos veces".into());
         }
     }
     Ok(())
@@ -145,7 +166,11 @@ fn safe_guide(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-fn safe_cover(name: &str) -> bool {
+/// La portada solo puede ser uno de estos dos archivos de la carpeta de la
+/// pista. Vale al sacarla del ZIP y también al LEERLA: el `pista.json` se
+/// guarda tal cual, y un `cover` con «..» o una ruta entera servía cualquier
+/// archivo que la app pudiera leer.
+pub fn safe_cover(name: &str) -> bool {
     matches!(name, "portada.jpg" | "portada.png")
 }
 
@@ -410,13 +435,20 @@ fn extract(
             Err(_) if safe_cover(name) || safe_guide(name) => continue,
             Err(_) => return Err(format!("a la pista le falta «{name}»")),
         };
+        // una portada desmesurada no se trae (la pista, sí)
+        if safe_cover(name) && entry.size() > MAX_COVER {
+            continue;
+        }
+        if entry.size() > MAX_PART {
+            return Err(format!("«{name}» es demasiado grande"));
+        }
         total += entry.size();
         if total > MAX_TOTAL {
             return Err("la pista es demasiado grande".into());
         }
         let mut out = fs::File::create(work.join(name))
             .map_err(|e| format!("no se pudo guardar «{name}»: {e}"))?;
-        let mut limited = (&mut entry).take(MAX_TOTAL);
+        let mut limited = (&mut entry).take(MAX_PART);
         std::io::copy(&mut limited, &mut out)
             .map_err(|e| format!("no se pudo sacar «{name}»: {e}"))?;
         out.flush()

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Lo que se marca en el celular de una pista (estrellas y favorito).
 const CARD: &str = "card.json";
@@ -30,6 +30,12 @@ pub struct Library {
     index: Mutex<HashMap<i64, String>>,
     /// Cuantas veces ha cambiado (la interfaz refresca al verlo cambiar).
     revision: Mutex<u64>,
+    /// La lista de canciones ya armada (`songs`). Armarla es abrir y leer el
+    /// `pista.json` de cada pista (decenas de KB: lleva las ondas, la rejilla
+    /// y la letra), su tarjeta y el tamaño de cada parte; y se pedia en cada
+    /// tecla de la busqueda y cada vez que se abria el menu. Se tira al
+    /// importar, borrar o marcar (estrellas, favorito): lo demas no la cambia.
+    light: Mutex<Option<Arc<Vec<Value>>>>,
     /// Las listas (el repertorio del domingo...), ver `playlists.rs`.
     pub playlists: Playlists,
     /// La música del teléfono (cualquier canción, no solo las pistas).
@@ -65,6 +71,7 @@ impl Library {
             dir,
             index: Mutex::new(HashMap::new()),
             revision: Mutex::new(1),
+            light: Mutex::new(None),
         };
         lib.reindex();
         lib
@@ -74,13 +81,27 @@ impl Library {
         *self.revision.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Que carpetas hay: las que traen su `pista.json`, sin abrirlo (se
+    /// leian todos enteros solo para saber el nombre de la carpeta, al
+    /// arrancar y en cada borrado). Una rota no da cancion y no sale.
     fn reindex(&self) {
-        let map = bundle::list(&self.dir)
+        let map = fs::read_dir(&self.dir)
             .into_iter()
-            .map(|s| (numeric_id(&s.id), s.id))
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with('.'))
+            .filter(|name| self.dir.join(name).join(bundle::MANIFEST).is_file())
+            .map(|name| (numeric_id(&name), name))
             .collect();
         *self.index.lock().unwrap_or_else(PoisonError::into_inner) = map;
+        self.forget();
         *self.revision.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    }
+
+    /// La lista armada ya no vale.
+    fn forget(&self) {
+        *self.light.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// El nombre de la carpeta de la pista `id` (lo que guardan las listas).
@@ -115,14 +136,30 @@ impl Library {
     }
 
     /// Todas, como canciones ligeras (sin letra ni estudio, como la busqueda
-    /// de la PC), por titulo.
-    pub fn songs(&self) -> Vec<Value> {
+    /// de la PC), por titulo. De la lista ya armada, si sigue valiendo.
+    pub fn songs(&self) -> Arc<Vec<Value>> {
+        if let Some(ready) = &*self.light.lock().unwrap_or_else(PoisonError::into_inner) {
+            return Arc::clone(ready);
+        }
         #[cfg(test)]
         LISTINGS.set(LISTINGS.get() + 1);
-        bundle::list(&self.dir)
-            .iter()
-            .filter_map(|s| self.song(numeric_id(&s.id), true))
-            .collect()
+        let ids: Vec<i64> = self
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .copied()
+            .collect();
+        let mut all: Vec<Value> = ids
+            .into_iter()
+            .filter_map(|id| self.song(id, true))
+            .collect();
+        // por titulo y, a igual titulo, por artista (como `bundle::list`)
+        let key = |s: &Value| (text(s, "title").to_lowercase(), text(s, "artist"));
+        all.sort_by_cached_key(key);
+        let all = Arc::new(all);
+        *self.light.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&all));
+        all
     }
 
     fn card(folder: &Path) -> Value {
@@ -139,6 +176,8 @@ impl Library {
         let mut card = Self::card(&folder);
         card[key] = value;
         fs::write(folder.join(CARD), card.to_string()).ok()?;
+        // las estrellas y el favorito van en la lista
+        self.forget();
         self.song(id, false)
     }
 
@@ -150,18 +189,16 @@ impl Library {
         let s = m.get("song").cloned().unwrap_or(Value::Null);
         let card = Self::card(&folder);
         let cover = text(&m, "cover");
-        let has_cover = !cover.is_empty() && folder.join(&cover).is_file();
-        let study = bundle::read_study(&folder)
-            .or_else(|| m.get("study").cloned().filter(|v| !v.is_null()));
-        let chords = m.get("chords").cloned().filter(|v| !v.is_null());
-        let size: u64 = bundle::parts(&folder)
-            .unwrap_or_default()
+        let has_cover = bundle::safe_cover(&cover) && folder.join(&cover).is_file();
+        // las partes, del manifiesto ya leido (`bundle::parts` lo volvia a abrir)
+        let size: u64 = bundle::parts_in(&folder, &m)
             .iter()
             .filter_map(|p| fs::metadata(&p.path).ok())
             .map(|md| md.len())
             .sum();
-        // cuándo se trajo (la fecha de su carpeta): para ordenar por recientes
-        let added = fs::metadata(&folder)
+        // cuándo se trajo: la fecha de su `pista.json`, para ordenar por
+        // recientes (la de la carpeta cambia cada vez que se guarda el estudio)
+        let added = fs::metadata(folder.join(bundle::MANIFEST))
             .and_then(|md| md.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -192,11 +229,16 @@ impl Library {
             "has_stems": true,
             "stems_best": text(&m, "quality") == "mejor",
             "has_lyrics": !text(&m, "lyrics").is_empty() || !text(&m, "lyrics_synced").is_empty(),
-            "has_chords": chords.is_some(),
+            "has_chords": m.get("chords").is_some_and(|c| !c.is_null()),
             "playlists": [],
             "existe": true,
         });
         if !light {
+            // solo aqui: en la lista no van, y se leian (y se copiaban) por
+            // cada pista en cada busqueda
+            let study = bundle::read_study(&folder)
+                .or_else(|| m.get("study").cloned().filter(|v| !v.is_null()));
+            let chords = m.get("chords").cloned().filter(|v| !v.is_null());
             song["lyrics"] = json!(text(&m, "lyrics"));
             song["lyrics_synced"] = json!(text(&m, "lyrics_synced"));
             song["chords"] = json!(chords.map_or_default(|c| json!({"sheet": c}).to_string()));
@@ -264,7 +306,10 @@ impl Library {
 
     /// La onda de la cancion en `buckets` columnas (la que trajo de la PC; si
     /// no la trae, la suma de las de sus partes).
-    pub fn waveform(&self, id: i64, buckets: usize) -> Option<Value> {
+    /// `range`: solo ese trozo (de que segundo a cual), para la onda
+    /// acercada. Se ignoraba y volvia la cancion entera, que la interfaz
+    /// pintaba como si fuera el trozo.
+    pub fn waveform(&self, id: i64, buckets: usize, range: Option<(f64, f64)>) -> Option<Value> {
         let m = bundle::manifest(&self.folder(id)?)?;
         let (peaks, rms) = match m.get("song_wave").filter(|w| !w.is_null()) {
             Some(w) => (numbers(&w["peaks"]), numbers(&w["rms"])),
@@ -273,6 +318,14 @@ impl Library {
         if peaks.is_empty() {
             return None;
         }
+        let duration = m["song"]["duration"].as_f64().unwrap_or(0.0);
+        let (peaks, rms) = match crate::music::slice_of(peaks.len(), duration, range) {
+            Some((a, z)) => (
+                peaks[a..z].to_vec(),
+                rms[a..z.min(rms.len()).max(a)].to_vec(),
+            ),
+            None => (peaks, rms),
+        };
         let (peaks, rms) = (
             columns(&peaks, buckets, true),
             columns(&rms, buckets, false),
@@ -292,18 +345,26 @@ impl Library {
     }
 
     /// La portada (bytes y tipo).
+    ///
+    /// Solo uno de los dos archivos que puede ser (`bundle::safe_cover`): el
+    /// `pista.json` se guarda tal cual, y un `cover` con «..» o una ruta
+    /// entera servia cualquier archivo. Y de un tamaño razonable: se lee
+    /// entera a memoria cada vez que la lista la enseña. No hace falta abrir
+    /// el manifiesto (se leia entero por cada caratula): al importar solo se
+    /// saca la que el nombra.
     pub fn cover(&self, id: i64) -> Option<(Vec<u8>, &'static str)> {
         let folder = self.folder(id)?;
-        let name = text(&bundle::manifest(&folder)?, "cover");
-        let mime = if name.to_ascii_lowercase().ends_with(".png") {
-            "image/png"
-        } else {
-            "image/jpeg"
-        };
-        (!name.is_empty())
-            .then(|| fs::read(folder.join(name)).ok())
-            .flatten()
-            .map(|b| (b, mime))
+        [("portada.jpg", "image/jpeg"), ("portada.png", "image/png")]
+            .into_iter()
+            .find_map(|(name, mime)| {
+                let file = folder.join(name);
+                let fits = fs::metadata(&file)
+                    .is_ok_and(|md| md.is_file() && md.len() <= bundle::MAX_COVER);
+                (bundle::safe_cover(name) && fits)
+                    .then(|| fs::read(file).ok())
+                    .flatten()
+                    .map(|b| (b, mime))
+            })
     }
 }
 
@@ -398,6 +459,87 @@ pub mod tests {
         });
         fs::write(folder.join(bundle::MANIFEST), manifest.to_string()).expect("pista.json");
         (Library::new(dir), numeric_id("barak-mi-gozo-1a2b3c4d"))
+    }
+
+    /// La lista se arma una vez y se guarda: buscar, abrir el menú y las
+    /// listas la usan sin volver a leer el disco. La tiran lo que la cambia
+    /// (marcar una favorita, importar, borrar), y nada más.
+    #[test]
+    fn the_list_is_built_once_and_rebuilt_only_when_it_changes() {
+        let (lib, id) = library_with(
+            "cache",
+            &json!([{"source": "drums", "name": "Batería", "file": "partes/Bateria.ogg"}]),
+        );
+        let before = LISTINGS.get();
+        let first = lib.songs();
+        let again = lib.songs();
+        assert_eq!(LISTINGS.get() - before, 1, "la segunda, de la guardada");
+        assert!(Arc::ptr_eq(&first, &again));
+        assert_eq!(first[0]["favorite"], json!(false));
+        // guardar el estudio no la cambia
+        lib.set_study(id, &json!({"speed": 0.8})).expect("estudio");
+        lib.songs();
+        assert_eq!(LISTINGS.get() - before, 1);
+        // marcarla favorita, sí
+        lib.mark(id, "favorite", json!(true)).expect("marcar");
+        assert_eq!(lib.songs()[0]["favorite"], json!(true));
+        assert_eq!(LISTINGS.get() - before, 2);
+        // y borrarla
+        lib.remove(id).expect("borrar");
+        assert!(lib.songs().is_empty());
+    }
+
+    /// El `pista.json` se guarda tal cual llega: un `cover` que apunte fuera
+    /// no sirve ningún archivo, y la carátula es solo la de la pista.
+    #[test]
+    fn the_cover_is_only_the_one_of_the_track() {
+        let (lib, id) = library_with(
+            "cover",
+            &json!([{"source": "drums", "name": "Batería", "file": "partes/Bateria.ogg"}]),
+        );
+        let folder = lib.folder(id).expect("carpeta");
+        let secret = folder.parent().expect("tracks").join("secreto.txt");
+        fs::write(&secret, b"no es una portada").expect("secreto");
+        let mut m: Value =
+            serde_json::from_slice(&fs::read(folder.join(bundle::MANIFEST)).expect("leer"))
+                .expect("json");
+        for bad in [
+            "../secreto.txt",
+            secret.to_str().expect("ruta"),
+            "partes/Bateria.ogg",
+        ] {
+            m["cover"] = json!(bad);
+            fs::write(folder.join(bundle::MANIFEST), m.to_string()).expect("pista.json");
+            assert!(lib.cover(id).is_none(), "{bad}");
+            assert_eq!(
+                lib.song(id, true).expect("canción")["cover"],
+                json!(""),
+                "{bad}"
+            );
+        }
+        fs::write(folder.join("portada.png"), b"png").expect("portada");
+        m["cover"] = json!("portada.png");
+        fs::write(folder.join(bundle::MANIFEST), m.to_string()).expect("pista.json");
+        assert_eq!(lib.cover(id), Some((b"png".to_vec(), "image/png")));
+        assert_eq!(
+            lib.song(id, true).expect("canción")["cover"],
+            json!("embedded")
+        );
+    }
+
+    /// La onda acercada es la del trozo pedido (se ignoraba y volvía entera).
+    #[test]
+    fn a_range_of_the_waveform_is_that_range() {
+        use crate::music::slice_of;
+        assert_eq!(slice_of(100, 200.0, Some((50.0, 100.0))), Some((25, 50)));
+        assert_eq!(slice_of(100, 200.0, Some((190.0, 400.0))), Some((95, 100)));
+        // sin trozo, sin duración o del revés: toda
+        assert_eq!(slice_of(100, 200.0, None), None);
+        assert_eq!(slice_of(100, 0.0, Some((1.0, 2.0))), None);
+        assert_eq!(slice_of(100, 200.0, Some((9.0, 3.0))), None);
+        assert_eq!(slice_of(0, 200.0, Some((1.0, 2.0))), None);
+        // un trozo más corto que una columna: al menos una
+        assert_eq!(slice_of(10, 100.0, Some((50.0, 50.5))), Some((5, 6)));
     }
 
     /// El estudio necesita saber cuáles son el clic y la guía de una

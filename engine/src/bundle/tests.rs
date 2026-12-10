@@ -542,3 +542,48 @@ fn ids_are_stable_and_never_paths() {
         assert!(folder(&library, bad).is_none(), "{bad}");
     }
 }
+
+/// Un manifiesto con cientos de partes (o la misma repetida) dejaba la lista
+/// parada: cada búsqueda lo volvía a leer entero. El motor no suena más de
+/// `MAX_PARTS`.
+#[test]
+fn too_many_parts_or_the_same_one_twice_are_refused() {
+    let many: Vec<String> = (0..=crate::render::MAX_PARTS)
+        .map(|k| format!("partes/P{k}.ogg"))
+        .collect();
+    let names: Vec<&str> = many.iter().map(String::as_str).collect();
+    let why = check(&manifest_for("X", &names)).expect_err("demasiadas");
+    assert!(why.contains("demasiadas partes"), "{why}");
+    assert!(check(&manifest_for("X", &names[..crate::render::MAX_PARTS])).is_ok());
+    let why = check(&manifest_for("X", &["partes/A.ogg", "partes/A.ogg"])).expect_err("repetida");
+    assert!(why.contains("dos veces"), "{why}");
+}
+
+/// La portada solo puede ser `portada.jpg` o `portada.png`, y de un tamaño
+/// razonable: se lee entera a memoria cada vez que la lista la enseña. Una
+/// desmesurada no se trae, pero la pista sí.
+#[test]
+fn a_huge_cover_is_left_out_and_only_its_two_names_are_a_cover() {
+    for bad in [
+        "../../music.json",
+        "/etc/hosts",
+        "partes/A.ogg",
+        "portada.gif",
+        "",
+    ] {
+        assert!(!safe_cover(bad), "{bad:?}");
+    }
+    assert!(safe_cover("portada.jpg") && safe_cover("portada.png"));
+    let dir = scratch();
+    let library = dir.join("tracks");
+    let big = vec![0u8; usize::try_from(MAX_COVER).expect("tope") + 1];
+    let file = zip_with(
+        &dir,
+        &manifest_for("Con Portada Enorme", &["partes/A.ogg"]),
+        &[("partes/A.ogg", b"ogg"), ("portada.jpg", &big)],
+    );
+    let s = import(&file, &library).expect("la pista entra");
+    assert!(s.cover.is_none(), "la portada no");
+    assert!(!library.join(&s.id).join("portada.jpg").exists());
+    let _ = fs::remove_dir_all(dir);
+}
